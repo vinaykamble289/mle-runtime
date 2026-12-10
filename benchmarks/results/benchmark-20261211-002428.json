@@ -1,0 +1,397 @@
+{
+  "environment": {
+    "python": "3.15.0",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+    "cpu_count": 12,
+    "mle_runtime": "3.0.0a1",
+    "numpy": "2.5.4",
+    "mle_system": {
+      "mle_runtime": "3.0.0a1",
+      "python": "3.15.0",
+      "platform": "Windows-11-10.0.26300-SP0",
+      "machine": "AMD64",
+      "numpy": "2.5.4",
+      "native_available": true,
+      "native_version": "3.0.0a1",
+      "cpu_features": {
+        "arch": "x86_64",
+        "sse2": true,
+        "sse4_1": true,
+        "avx": true,
+        "avx2": true,
+        "fma": true,
+        "avx512f": false,
+        "neon": false
+      },
+      "cpu_count": 12
+    },
+    "sklearn": "1.9.1",
+    "xgboost": "3.4.1",
+    "lightgbm": "4.7.0",
+    "joblib": "1.6.0"
+  },
+  "results": [
+    {
+      "model": "logreg_pipeline",
+      "type": "Pipeline",
+      "export_validation_passed": true,
+      "size_bytes": {
+        "pickle": 2627,
+        "joblib": 2913,
+        "mle": 3240,
+        "mle_zlib": 2456
+      },
+      "cold_load_ms": {
+        "python_startup_import_numpy": 130.85829999999987,
+        "pickle": 2814.1230999999607,
+        "joblib": 2925.2349999997023,
+        "mle": 247.733999999582
+      },
+      "warm_load_ms": {
+        "pickle": 1.6056000004027737,
+        "joblib": 1.3543500003834197,
+        "mle": 7.894549999946321
+      },
+      "max_abs_diff_predict_proba": 3.3306690738754696e-16,
+      "label_agreement": 1.0,
+      "latency_batch1": {
+        "framework": {
+          "p50_ms": 0.6316000003607769,
+          "p95_ms": 1.1412249995828458,
+          "p99_ms": 2.208336999883613,
+          "mean_ms": 0.6611042999957135,
+          "runs": 1000
+        },
+        "mle": {
+          "p50_ms": 0.03699999979289714,
+          "p95_ms": 0.06720999963363282,
+          "p99_ms": 0.23987100059457583,
+          "mean_ms": 0.04444169999442238,
+          "runs": 1000
+        }
+      },
+      "batch1000": {
+        "framework": {
+          "p50_ms": 1.0425499999655585,
+          "p95_ms": 1.6301699997256947,
+          "p99_ms": 2.1997540002757896,
+          "mean_ms": 1.15133599994806,
+          "runs": 100,
+          "rows_per_s": 959186.6097866154
+        },
+        "mle": {
+          "p50_ms": 0.8032499995351827,
+          "p95_ms": 1.1530699995546456,
+          "p99_ms": 3.579219999855923,
+          "mean_ms": 0.8627500000329746,
+          "runs": 100,
+          "rows_per_s": 1244942.4221334213
+        }
+      },
+      "mle_threads": 12,
+      "mle_kernel_isa": "avx2-fma"
+    },
+    {
+      "model": "random_forest_100",
+      "type": "RandomForestClassifier",
+      "export_validation_passed": true,
+      "size_bytes": {
+        "pickle": 20314541,
+        "joblib": 20325537,
+        "mle": 9224840,
+        "mle_zlib": 1921896
+      },
+      "cold_load_ms": {
+        "python_startup_import_numpy": 216.97489999951358,
+        "pickle": 2829.183699999703,
+        "joblib": 2839.690299999347,
+        "mle": 247.31049999991228
+      },
+      "warm_load_ms": {
+        "pickle": 64.64205000020229,
+        "joblib": 90.02629999986311,
+        "mle": 28.698050000002695
+      },
+      "max_abs_diff_predict_proba": 3.3306690738754696e-16,
+      "label_agreement": 1.0,
+      "latency_batch1": {
+        "framework": {
+          "p50_ms": 39.921749999848544,
+          "p95_ms": 59.45807999919452,
+          "p99_ms": 96.87138500003128,
+          "mean_ms": 39.31727309997132,
+          "runs": 1000
+        },
+        "mle": {
+          "p50_ms": 1.0338500001125794,
+          "p95_ms": 1.9261500001903185,
+          "p99_ms": 3.150043999821718,
+          "mean_ms": 1.1695162000323762,
+          "runs": 1000
+        }
+      },
+      "batch1000": {
+        "framework": {
+          "p50_ms": 65.73279999975057,
+          "p95_ms": 82.45909999996002,
+          "p99_ms": 93.06490300007684,
+          "mean_ms": 64.22552600002746,
+          "runs": 100,
+          "rows_per_s": 15213.105177381682
+        },
+        "mle": {
+          "p50_ms": 12.554850000469742,
+          "p95_ms": 15.693335000696605,
+          "p99_ms": 16.566159999838437,
+          "mean_ms": 12.969469999979992,
+          "runs": 100,
+          "rows_per_s": 79650.49363095417
+        }
+      },
+      "mle_threads": 12,
+      "mle_kernel_isa": "avx2-fma"
+    },
+    {
+      "model": "gradient_boosting_100",
+      "type": "GradientBoostingClassifier",
+      "export_validation_passed": true,
+      "size_bytes": {
+        "pickle": 395049,
+        "joblib": 401049,
+        "mle": 153160,
+        "mle_zlib": 48768
+      },
+      "cold_load_ms": {
+        "python_startup_import_numpy": 312.57559999994555,
+        "pickle": 4087.0804999995016,
+        "joblib": 3600.2184999997553,
+        "mle": 218.6297000007471
+      },
+      "warm_load_ms": {
+        "pickle": 20.914000000175292,
+        "joblib": 39.46730000006937,
+        "mle": 5.884050000076968
+      },
+      "max_abs_diff_predict_proba": 3.3306690738754696e-16,
+      "label_agreement": 1.0,
+      "latency_batch1": {
+        "framework": {
+          "p50_ms": 1.206450000154291,
+          "p95_ms": 1.908529999309393,
+          "p99_ms": 3.0273069993108948,
+          "mean_ms": 1.217287899992698,
+          "runs": 1000
+        },
+        "mle": {
+          "p50_ms": 0.05710000004910398,
+          "p95_ms": 0.0691100004587497,
+          "p99_ms": 0.10295899998709468,
+          "mean_ms": 0.05703250003170979,
+          "runs": 1000
+        }
+      },
+      "batch1000": {
+        "framework": {
+          "p50_ms": 7.509000000027299,
+          "p95_ms": 9.965899999770045,
+          "p99_ms": 11.435664000255215,
+          "mean_ms": 7.7814670000407204,
+          "runs": 100,
+          "rows_per_s": 133173.5251027253
+        },
+        "mle": {
+          "p50_ms": 4.478849999941303,
+          "p95_ms": 5.50156499930381,
+          "p99_ms": 6.669629000425638,
+          "mean_ms": 4.586201000001893,
+          "runs": 100,
+          "rows_per_s": 223271.5987392088
+        }
+      },
+      "mle_threads": 12,
+      "mle_kernel_isa": "avx2-fma"
+    },
+    {
+      "model": "hist_gradient_boosting_100",
+      "type": "HistGradientBoostingClassifier",
+      "export_validation_passed": true,
+      "size_bytes": {
+        "pickle": 1128911,
+        "joblib": 1156488,
+        "mle": 595016,
+        "mle_zlib": 215416
+      },
+      "cold_load_ms": {
+        "python_startup_import_numpy": 131.74720000006346,
+        "pickle": 2819.3013999998584,
+        "joblib": 2918.3755000003657,
+        "mle": 252.91250000009313
+      },
+      "warm_load_ms": {
+        "pickle": 16.106949999993958,
+        "joblib": 56.16615000008096,
+        "mle": 8.556650000627997
+      },
+      "max_abs_diff_predict_proba": 2.220446049250313e-16,
+      "label_agreement": 1.0,
+      "latency_batch1": {
+        "framework": {
+          "p50_ms": 15.42719999952169,
+          "p95_ms": 16.742284999781983,
+          "p99_ms": 19.608793000597867,
+          "mean_ms": 15.529804699993292,
+          "runs": 1000
+        },
+        "mle": {
+          "p50_ms": 0.15799999982846202,
+          "p95_ms": 0.2010099998642545,
+          "p99_ms": 0.23064300056830686,
+          "mean_ms": 0.15750749999278923,
+          "runs": 1000
+        }
+      },
+      "batch1000": {
+        "framework": {
+          "p50_ms": 23.096500000065134,
+          "p95_ms": 25.586010000097303,
+          "p99_ms": 29.924741000195368,
+          "mean_ms": 23.320434999977806,
+          "runs": 100,
+          "rows_per_s": 43296.603381342626
+        },
+        "mle": {
+          "p50_ms": 8.712450000075478,
+          "p95_ms": 9.536454999897614,
+          "p99_ms": 10.06574100020771,
+          "mean_ms": 8.744427000028736,
+          "runs": 100,
+          "rows_per_s": 114778.27706228866
+        }
+      },
+      "mle_threads": 12,
+      "mle_kernel_isa": "avx2-fma"
+    },
+    {
+      "model": "xgboost_200",
+      "type": "XGBClassifier",
+      "export_validation_passed": true,
+      "size_bytes": {
+        "pickle": 2127187,
+        "joblib": 2127187,
+        "mle": 1637672,
+        "mle_zlib": 429720
+      },
+      "cold_load_ms": {
+        "python_startup_import_numpy": 126.1211999999432,
+        "pickle": 3621.453499999916,
+        "joblib": 2886.4989000003334,
+        "mle": 325.27420000042184
+      },
+      "warm_load_ms": {
+        "pickle": 48.52344999972047,
+        "joblib": 54.15179999999964,
+        "mle": 19.71380000031786
+      },
+      "max_abs_diff_predict_proba": 1.101990674268194e-07,
+      "label_agreement": 1.0,
+      "latency_batch1": {
+        "framework": {
+          "p50_ms": 2.511949999643548,
+          "p95_ms": 8.089260000815557,
+          "p99_ms": 9.298234000370938,
+          "mean_ms": 3.5031858000056673,
+          "runs": 1000
+        },
+        "mle": {
+          "p50_ms": 0.3463999996711209,
+          "p95_ms": 1.6232400001172207,
+          "p99_ms": 1.8830369999068353,
+          "mean_ms": 0.48741909999171185,
+          "runs": 1000
+        }
+      },
+      "batch1000": {
+        "framework": {
+          "p50_ms": 14.86814999998387,
+          "p95_ms": 29.072464999489966,
+          "p99_ms": 30.64120599987297,
+          "mean_ms": 16.567705999987083,
+          "runs": 100,
+          "rows_per_s": 67257.86328501426
+        },
+        "mle": {
+          "p50_ms": 34.41919999977472,
+          "p95_ms": 66.62796500022522,
+          "p99_ms": 80.29934100020911,
+          "mean_ms": 39.06467900001189,
+          "runs": 100,
+          "rows_per_s": 29053.551506326272
+        }
+      },
+      "mle_threads": 12,
+      "mle_kernel_isa": "avx2-fma"
+    },
+    {
+      "model": "lightgbm_200",
+      "type": "LGBMClassifier",
+      "export_validation_passed": true,
+      "size_bytes": {
+        "pickle": 2076209,
+        "joblib": 2076396,
+        "mle": 1187688,
+        "mle_zlib": 424944
+      },
+      "cold_load_ms": {
+        "python_startup_import_numpy": 213.3241999999882,
+        "pickle": 4124.257700000271,
+        "joblib": 3751.0886000000028,
+        "mle": 286.4970999999059
+      },
+      "warm_load_ms": {
+        "pickle": 30.34250000018801,
+        "joblib": 22.665999999844644,
+        "mle": 9.000749999813706
+      },
+      "max_abs_diff_predict_proba": 0.0,
+      "label_agreement": 1.0,
+      "latency_batch1": {
+        "framework": {
+          "p50_ms": 1.708400000097754,
+          "p95_ms": 2.0923500007484104,
+          "p99_ms": 2.310207999562408,
+          "mean_ms": 1.7413250999925367,
+          "runs": 1000
+        },
+        "mle": {
+          "p50_ms": 0.32544999976380495,
+          "p95_ms": 0.5153000001882901,
+          "p99_ms": 0.6607429997256985,
+          "mean_ms": 0.36035729999548494,
+          "runs": 1000
+        }
+      },
+      "batch1000": {
+        "framework": {
+          "p50_ms": 23.09865000006539,
+          "p95_ms": 31.05961499991281,
+          "p99_ms": 33.15487699955159,
+          "mean_ms": 24.702603999985513,
+          "runs": 100,
+          "rows_per_s": 43292.57337537774
+        },
+        "mle": {
+          "p50_ms": 16.188550000151736,
+          "p95_ms": 17.287974999953803,
+          "p99_ms": 18.17440499931763,
+          "mean_ms": 16.187239000000773,
+          "runs": 100,
+          "rows_per_s": 61772.054939486676
+        }
+      },
+      "mle_threads": 12,
+      "mle_kernel_isa": "avx2-fma"
+    }
+  ]
+}

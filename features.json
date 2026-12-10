@@ -1,0 +1,525 @@
+{
+  "schema": 1,
+  "version": "3.0.0a1",
+  "features": [
+    {
+      "id": "format.v3.read_write",
+      "description": "MLE v3 container: writer, Python reader",
+      "status": "verified",
+      "evidence": [
+        "tests/unit/test_format.py"
+      ],
+      "notes": "deterministic output; atomic writes"
+    },
+    {
+      "id": "format.v3.native_loader",
+      "description": "Native (C++) bounds-checked loader, mmap on Windows/POSIX",
+      "status": "verified",
+      "evidence": [
+        "cpp_core/tests/test_native.cpp",
+        "tests/security/test_hostile_inputs.py"
+      ],
+      "notes": "verified on Windows/MSVC; the POSIX mmap path compiles in CI only"
+    },
+    {
+      "id": "format.v3.memory_mapped_tensors",
+      "description": "Zero-copy memory-mapped initializers",
+      "status": "verified",
+      "evidence": [
+        "tests/test_api.py::test_uncompressed_models_are_memory_mapped"
+      ],
+      "notes": "uncompressed files only"
+    },
+    {
+      "id": "format.v3.compression",
+      "description": "zlib section compression with decompression-bomb limits",
+      "status": "verified",
+      "evidence": [
+        "tests/unit/test_format.py::test_decompression_bomb_rejected",
+        "tests/test_api.py"
+      ],
+      "notes": null
+    },
+    {
+      "id": "format.v3.integrity",
+      "description": "SHA-256 section manifest; header/table/section CRC-32 chain",
+      "status": "verified",
+      "evidence": [
+        "tests/unit/test_format.py::test_every_single_byte_corruption_is_detected",
+        "tests/unit/test_format.py::test_protection_sections_cannot_be_hidden_by_table_damage"
+      ],
+      "notes": null
+    },
+    {
+      "id": "security.signing.ed25519",
+      "description": "Ed25519 signing/verification via the cryptography package",
+      "status": "verified",
+      "evidence": [
+        "tests/unit/test_format.py::test_signature_valid_and_tamper_detected",
+        "tests/test_api.py::test_signed_export_and_verified_load"
+      ],
+      "notes": "requires the [security] extra"
+    },
+    {
+      "id": "security.no_pickle",
+      "description": "Native artifacts contain no pickle; legacy pickle files are never loaded implicitly",
+      "status": "verified",
+      "evidence": [
+        "tests/test_api.py::test_legacy_files_are_never_unpickled_implicitly"
+      ],
+      "notes": null
+    },
+    {
+      "id": "security.fuzzing.smoke",
+      "description": "Fuzz smoke tests (Hypothesis + native harness, 20k iterations)",
+      "status": "verified",
+      "evidence": [
+        "tests/security/test_hostile_inputs.py",
+        "cpp_core/tests/fuzz_model_loader.cpp"
+      ],
+      "notes": null
+    },
+    {
+      "id": "security.fuzzing.continuous",
+      "description": "Long-running libFuzzer campaign with sanitizers",
+      "status": "unverified",
+      "evidence": [],
+      "notes": "CI job is configured; no campaign has been run"
+    },
+    {
+      "id": "security.plugins",
+      "description": "Custom native operator plugins",
+      "status": "planned",
+      "evidence": [],
+      "notes": "would require explicit opt-in"
+    },
+    {
+      "id": "runtime.cpu.native",
+      "description": "Native CPU provider (C++17)",
+      "status": "verified",
+      "evidence": [
+        "tests/unit/test_operators.py",
+        "tests/parity"
+      ],
+      "notes": null
+    },
+    {
+      "id": "runtime.cpu.avx2_fma",
+      "description": "Runtime-dispatched AVX2+FMA kernels (dot products)",
+      "status": "verified",
+      "evidence": [
+        "cpp_core/tests/test_native.cpp"
+      ],
+      "notes": "x86-64 with AVX2 only; other CPUs use scalar kernels"
+    },
+    {
+      "id": "runtime.cpu.neon",
+      "description": "ARM NEON kernels",
+      "status": "planned",
+      "evidence": [],
+      "notes": "ARM builds use scalar kernels (unverified)"
+    },
+    {
+      "id": "runtime.threading",
+      "description": "Deterministic thread pool; concurrent runs on one session",
+      "status": "verified",
+      "evidence": [
+        "cpp_core/tests/test_native.cpp",
+        "tests/test_api.py::test_concurrent_runs_on_one_session",
+        "tests/parity/test_sklearn.py::test_input_variants"
+      ],
+      "notes": null
+    },
+    {
+      "id": "runtime.memory_limit",
+      "description": "Per-run intermediate memory limit",
+      "status": "verified",
+      "evidence": [
+        "tests/test_api.py::test_memory_limit_is_enforced"
+      ],
+      "notes": null
+    },
+    {
+      "id": "runtime.reference_provider",
+      "description": "NumPy reference interpreter (explicit provider)",
+      "status": "verified",
+      "evidence": [
+        "tests/unit/test_operators.py",
+        "tests/parity"
+      ],
+      "notes": "specification oracle; slow"
+    },
+    {
+      "id": "runtime.fallback",
+      "description": "Fallback to reference only with allow_fallback=True, always warned",
+      "status": "verified",
+      "evidence": [
+        "tests/test_api.py::test_fallback_requires_opt_in_and_warns"
+      ],
+      "notes": null
+    },
+    {
+      "id": "runtime.gpu.cuda",
+      "description": "CUDA provider",
+      "status": "planned",
+      "evidence": [],
+      "notes": "no GPU code ships in 3.0.0a1"
+    },
+    {
+      "id": "runtime.gpu.other",
+      "description": "ROCm / Metal / Vulkan / DirectML / OpenVINO providers",
+      "status": "planned",
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "runtime.quantization.int8",
+      "description": "INT8 quantized kernels",
+      "status": "planned",
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "runtime.llm",
+      "description": "LLM / transformer inference (KV cache, tokenizers)",
+      "status": "planned",
+      "evidence": [],
+      "notes": null
+    },
+    {
+      "id": "optimization.O1",
+      "description": "Dead-node, identity and redundant-cast elimination",
+      "status": "verified",
+      "evidence": [
+        "tests/test_api.py::test_optimization_levels_preserve_outputs"
+      ],
+      "notes": null
+    },
+    {
+      "id": "optimization.O2",
+      "description": "O1 + CSE + constant folding",
+      "status": "verified",
+      "evidence": [
+        "tests/test_api.py::test_optimization_levels_preserve_outputs"
+      ],
+      "notes": null
+    },
+    {
+      "id": "optimization.O3",
+      "description": "Kernel fusion / layout optimization",
+      "status": "partially_implemented",
+      "evidence": [],
+      "notes": "O3 is currently identical to O2"
+    },
+    {
+      "id": "adapter.sklearn",
+      "description": "scikit-learn estimators, transformers and pipelines",
+      "status": "verified",
+      "evidence": [
+        "tests/parity/test_sklearn.py"
+      ],
+      "notes": "see sklearn_types; categorical HGB, SVC, KNN, string OneHot unsupported"
+    },
+    {
+      "id": "adapter.xgboost",
+      "description": "XGBoost gbtree (classifier/regressor/Booster)",
+      "status": "verified",
+      "evidence": [
+        "tests/parity/test_boosting.py"
+      ],
+      "notes": "categorical splits, vector leaves, dart/gblinear unsupported"
+    },
+    {
+      "id": "adapter.lightgbm",
+      "description": "LightGBM (classifier/regressor/Booster)",
+      "status": "verified",
+      "evidence": [
+        "tests/parity/test_boosting.py"
+      ],
+      "notes": "categorical splits and linear trees unsupported"
+    },
+    {
+      "id": "adapter.catboost",
+      "description": "CatBoost",
+      "status": "unsupported",
+      "evidence": [
+        "tests/parity/test_boosting.py::test_catboost_is_explicitly_unsupported"
+      ],
+      "notes": "planned"
+    },
+    {
+      "id": "adapter.onnx",
+      "description": "ONNX import (default domain operator subset, opset 7+)",
+      "status": "partially_implemented",
+      "evidence": [
+        "tests/parity/test_onnx.py"
+      ],
+      "notes": "no Conv/RNN/control flow/ai.onnx.ml; see COMPATIBILITY_MATRIX.md"
+    },
+    {
+      "id": "adapter.pytorch",
+      "description": "Direct PyTorch conversion",
+      "status": "unsupported",
+      "evidence": [
+        "tests/test_api.py::test_fake_2x_exporters_now_raise"
+      ],
+      "notes": "export to ONNX first"
+    },
+    {
+      "id": "adapter.tensorflow",
+      "description": "Direct TensorFlow/Keras conversion",
+      "status": "unsupported",
+      "evidence": [
+        "tests/test_api.py::test_fake_2x_exporters_now_raise"
+      ],
+      "notes": "export to ONNX first"
+    },
+    {
+      "id": "api.python",
+      "description": "Python API (export/load/inspect/validate/convert/benchmark/...)",
+      "status": "verified",
+      "evidence": [
+        "tests/test_api.py"
+      ],
+      "notes": null
+    },
+    {
+      "id": "api.python.legacy_2x",
+      "description": "2.x compatibility names (export_model, load_model, MLERuntime, ...)",
+      "status": "verified",
+      "evidence": [
+        "tests/test_api.py::test_legacy_api_works"
+      ],
+      "notes": null
+    },
+    {
+      "id": "api.cli",
+      "description": "`mle` command-line interface",
+      "status": "verified",
+      "evidence": [
+        "tests/test_cli.py"
+      ],
+      "notes": null
+    },
+    {
+      "id": "api.c_abi",
+      "description": "Stable C ABI (version 1)",
+      "status": "verified",
+      "evidence": [
+        "cpp_core/tests/test_c_api.c"
+      ],
+      "notes": null
+    },
+    {
+      "id": "bindings.other_languages",
+      "description": "C#, Java, JavaScript, Rust, Go bindings",
+      "status": "planned",
+      "evidence": [],
+      "notes": "C ABI is the intended base"
+    },
+    {
+      "id": "migration.2x_pickle",
+      "description": "Migration of trusted 2.x pickle-layout files",
+      "status": "verified",
+      "evidence": [
+        "tests/test_api.py::test_trusted_migration_produces_native_artifact"
+      ],
+      "notes": "requires --trust-pickle"
+    },
+    {
+      "id": "migration.2x_native_layout",
+      "description": "Migration of 2.x native (C++) layout files",
+      "status": "unsupported",
+      "evidence": [],
+      "notes": "re-export the model"
+    },
+    {
+      "id": "platform.windows.x86_64",
+      "description": "Windows x86-64 build + tests (MSVC 2022, CPython 3.11 and 3.15)",
+      "status": "verified",
+      "evidence": [
+        "tests",
+        "cpp_core/tests"
+      ],
+      "notes": "verified locally; 3.11 from a clean venv with the installed wheel"
+    },
+    {
+      "id": "platform.linux.x86_64",
+      "description": "Linux x86-64 build + tests (GCC 15, CPython 3.14, installed wheel; ASan/UBSan native tests)",
+      "status": "verified",
+      "evidence": [
+        "tests",
+        "cpp_core/tests"
+      ],
+      "notes": "verified locally on Ubuntu (WSL2); manylinux wheels are built and tested by the release workflow"
+    },
+    {
+      "id": "platform.linux.aarch64",
+      "description": "Linux aarch64 wheels",
+      "status": "unverified",
+      "evidence": [],
+      "notes": "cibuildwheel configured; tested by CI at release time"
+    },
+    {
+      "id": "platform.macos",
+      "description": "macOS builds (x86-64 / arm64)",
+      "status": "unverified",
+      "evidence": [],
+      "notes": "cibuildwheel configured, not yet run"
+    },
+    {
+      "id": "platform.python_versions",
+      "description": "CPython 3.10, 3.12, 3.13 wheels",
+      "status": "unverified",
+      "evidence": [],
+      "notes": "CPython 3.11, 3.14 and 3.15 were built and tested locally; the others only in CI"
+    }
+  ],
+  "operators": [
+    "Abs",
+    "Add",
+    "And",
+    "ArgMax",
+    "ArgMin",
+    "Cast",
+    "Ceil",
+    "Clip",
+    "Concat",
+    "Div",
+    "Elu",
+    "Equal",
+    "Erf",
+    "Exp",
+    "Flatten",
+    "Floor",
+    "Gather",
+    "Gelu",
+    "Gemm",
+    "Greater",
+    "GreaterOrEqual",
+    "Identity",
+    "IsInf",
+    "IsNaN",
+    "LeakyRelu",
+    "Less",
+    "LessOrEqual",
+    "Log",
+    "LogSoftmax",
+    "MatMul",
+    "Max",
+    "Min",
+    "Mish",
+    "Mul",
+    "Neg",
+    "Not",
+    "Or",
+    "Pow",
+    "Reciprocal",
+    "ReduceMax",
+    "ReduceMean",
+    "ReduceMin",
+    "ReduceProd",
+    "ReduceSum",
+    "Relu",
+    "Reshape",
+    "Selu",
+    "Shape",
+    "Sigmoid",
+    "Silu",
+    "Slice",
+    "Softmax",
+    "Softplus",
+    "Sqrt",
+    "SquaredEuclidean",
+    "Squeeze",
+    "Sub",
+    "Tanh",
+    "Transpose",
+    "TreeEnsemble",
+    "Unsqueeze",
+    "Where"
+  ],
+  "adapters": [
+    "lightgbm",
+    "scikit-learn",
+    "xgboost"
+  ],
+  "sklearn_types": [
+    "ARDRegression",
+    "BayesianRidge",
+    "Binarizer",
+    "ColumnTransformer",
+    "DecisionTreeClassifier",
+    "DecisionTreeRegressor",
+    "ElasticNet",
+    "ElasticNetCV",
+    "ExtraTreeClassifier",
+    "ExtraTreeRegressor",
+    "ExtraTreesClassifier",
+    "ExtraTreesRegressor",
+    "FeatureUnion",
+    "FunctionTransformer",
+    "GaussianNB",
+    "GenericUnivariateSelect",
+    "GradientBoostingClassifier",
+    "GradientBoostingRegressor",
+    "HistGradientBoostingClassifier",
+    "HistGradientBoostingRegressor",
+    "HuberRegressor",
+    "IncrementalPCA",
+    "KMeans",
+    "Lars",
+    "LarsCV",
+    "Lasso",
+    "LassoCV",
+    "LassoLars",
+    "LassoLarsCV",
+    "LassoLarsIC",
+    "LinearDiscriminantAnalysis",
+    "LinearRegression",
+    "LinearSVC",
+    "LinearSVR",
+    "LogisticRegression",
+    "LogisticRegressionCV",
+    "MaxAbsScaler",
+    "MinMaxScaler",
+    "MiniBatchKMeans",
+    "MissingIndicator",
+    "MultiTaskElasticNet",
+    "MultiTaskLasso",
+    "Normalizer",
+    "OneHotEncoder",
+    "OrthogonalMatchingPursuit",
+    "PCA",
+    "PassiveAggressiveClassifier",
+    "PassiveAggressiveRegressor",
+    "Perceptron",
+    "Pipeline",
+    "PolynomialFeatures",
+    "QuantileRegressor",
+    "RFE",
+    "RFECV",
+    "RandomForestClassifier",
+    "RandomForestRegressor",
+    "Ridge",
+    "RidgeCV",
+    "RidgeClassifier",
+    "RidgeClassifierCV",
+    "RobustScaler",
+    "SGDClassifier",
+    "SGDRegressor",
+    "SelectFdr",
+    "SelectFpr",
+    "SelectFromModel",
+    "SelectFwe",
+    "SelectKBest",
+    "SelectPercentile",
+    "SequentialFeatureSelector",
+    "SimpleImputer",
+    "StandardScaler",
+    "TheilSenRegressor",
+    "TruncatedSVD",
+    "VarianceThreshold",
+    "VotingRegressor"
+  ]
+}
