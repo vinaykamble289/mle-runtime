@@ -1,157 +1,106 @@
-cmake_minimum_required(VERSION 3.22)
-project(mle_core VERSION 1.0.0 LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.18)
+project(mle_core VERSION 3.0.0 LANGUAGES C CXX)
+
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  set(MLE_TOP_LEVEL ON)
+else()
+  set(MLE_TOP_LEVEL OFF)
+endif()
+
+option(MLE_BUILD_TESTS "Build native unit tests" ${MLE_TOP_LEVEL})
+option(MLE_BUILD_C_API "Build the shared C ABI library (mle_c)" ON)
+set(MLE_SANITIZE "" CACHE STRING "Sanitizers for GCC/Clang builds, e.g. address,undefined or thread")
+option(MLE_BUILD_FUZZER "Build the libFuzzer target mle_fuzz_loader (Clang only)" OFF)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-option(ENABLE_CUDA "Enable CUDA support" OFF)
-option(BUILD_TESTS "Build tests" ON)
-option(ENABLE_COMPRESSION "Enable compression support" ON)
-option(ENABLE_CRYPTO "Enable cryptographic features" OFF)
+find_package(Threads REQUIRED)
 
-# Core library
+if(MLE_TOP_LEVEL)
+  # Keep executables and the C ABI DLL side by side so tests run without PATH changes.
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+  set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
+endif()
+
 add_library(mle_core STATIC
-    src/loader.cpp
-    src/engine.cpp
-    src/ops_cpu.cpp
-    src/compression.cpp
-    src/security_simple.cpp
+  src/core.cpp
+  src/model.cpp
+  src/session.cpp
+  src/kernels.cpp
+  src/kernels_avx2.cpp
+  src/thread_pool.cpp
 )
+set_target_properties(mle_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(mle_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(mle_core PUBLIC Threads::Threads)
 
-target_include_directories(mle_core PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
-
-target_compile_options(mle_core PRIVATE
-    $<$<CXX_COMPILER_ID:MSVC>:/W4 /O2>
-    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra -O3 -march=native>
-)
-
-# Compression support
-if(ENABLE_COMPRESSION)
-    find_package(PkgConfig)
-    
-    # Try to find compression libraries
-    find_library(ZLIB_LIBRARY z)
-    if(ZLIB_LIBRARY)
-        target_link_libraries(mle_core PRIVATE ${ZLIB_LIBRARY})
-        target_compile_definitions(mle_core PRIVATE ENABLE_ZLIB)
-    endif()
-    
-    # Optional: LZ4, ZSTD, Brotli
-    find_library(LZ4_LIBRARY lz4)
-    if(LZ4_LIBRARY)
-        target_link_libraries(mle_core PRIVATE ${LZ4_LIBRARY})
-        target_compile_definitions(mle_core PRIVATE ENABLE_LZ4)
-    endif()
-    
-    find_library(ZSTD_LIBRARY zstd)
-    if(ZSTD_LIBRARY)
-        target_link_libraries(mle_core PRIVATE ${ZSTD_LIBRARY})
-        target_compile_definitions(mle_core PRIVATE ENABLE_ZSTD)
-    endif()
-    
-    find_library(BROTLI_ENC_LIBRARY brotlienc)
-    find_library(BROTLI_DEC_LIBRARY brotlidec)
-    if(BROTLI_ENC_LIBRARY AND BROTLI_DEC_LIBRARY)
-        target_link_libraries(mle_core PRIVATE ${BROTLI_ENC_LIBRARY} ${BROTLI_DEC_LIBRARY})
-        target_compile_definitions(mle_core PRIVATE ENABLE_BROTLI)
-    endif()
+# Baseline code generation is portable: no -march=native, no global AVX flags.
+if(MSVC)
+  target_compile_options(mle_core PRIVATE /W4 /permissive- /utf-8 /EHsc /wd4127)
+  target_compile_definitions(mle_core PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
+else()
+  target_compile_options(mle_core PRIVATE -Wall -Wextra -Wno-unused-parameter)
+  # Only the AVX2 translation unit gets AVX2/FMA code generation; it is called
+  # exclusively after runtime CPUID + XGETBV checks.
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND NOT CMAKE_OSX_ARCHITECTURES MATCHES "arm64")
+    set_source_files_properties(src/kernels_avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma")
+  endif()
 endif()
 
-# Cryptographic support
-if(ENABLE_CRYPTO)
-    find_package(OpenSSL REQUIRED)
-    target_link_libraries(mle_core PRIVATE OpenSSL::SSL OpenSSL::Crypto)
-    target_compile_definitions(mle_core PRIVATE ENABLE_CRYPTO)
-    
-    # Try to find ed25519 library
-    find_library(ED25519_LIBRARY ed25519)
-    if(ED25519_LIBRARY)
-        target_link_libraries(mle_core PRIVATE ${ED25519_LIBRARY})
-    endif()
+if(MLE_SANITIZE AND NOT MSVC)
+  target_compile_options(mle_core PUBLIC -fsanitize=${MLE_SANITIZE} -fno-omit-frame-pointer -g)
+  target_link_options(mle_core PUBLIC -fsanitize=${MLE_SANITIZE})
 endif()
 
-# CUDA support
-if(ENABLE_CUDA)
-    enable_language(CUDA)
-    find_package(CUDAToolkit REQUIRED)
-    
-    target_sources(mle_core PRIVATE
-        src/ops_cuda.cu
-        src/cuda_context.cpp
-    )
-    
-    target_link_libraries(mle_core PUBLIC
-        CUDA::cudart
-        CUDA::cublas
-    )
-    
-    target_compile_definitions(mle_core PUBLIC ENABLE_CUDA)
-    
-    set_target_properties(mle_core PROPERTIES
-        CUDA_SEPARABLE_COMPILATION ON
-        CUDA_ARCHITECTURES "75;80;86;89"
-    )
+if(MLE_BUILD_C_API)
+  add_library(mle_c SHARED src/c_api.cpp)
+  target_link_libraries(mle_c PRIVATE mle_core)
+  target_include_directories(mle_c PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  set_target_properties(mle_c PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+                                         VERSION ${PROJECT_VERSION} SOVERSION 1)
+  if(MSVC)
+    target_compile_options(mle_c PRIVATE /W4 /utf-8 /EHsc)
+  endif()
+  if(MLE_SANITIZE AND NOT MSVC)
+    # Programs that link only the C ABI (e.g. the C test) need the sanitizer runtime too.
+    target_link_options(mle_c PUBLIC -fsanitize=${MLE_SANITIZE})
+  endif()
 endif()
 
-# Tests
-if(BUILD_TESTS)
-    enable_testing()
-    find_package(GTest)
-    
-    if(GTest_FOUND)
-        add_executable(mle_tests
-            tests/test_loader.cpp
-            tests/test_ops.cpp
-            tests/test_engine.cpp
-        )
-        
-        target_link_libraries(mle_tests PRIVATE
-            mle_core
-            GTest::gtest
-            GTest::gtest_main
-        )
-        
-        add_test(NAME mle_tests COMMAND mle_tests)
-    endif()
-    
-    # Standalone tests (no GTest dependency)
-    add_executable(test_operators_v2
-        tests/test_operators_v2.cpp
-    )
-    target_link_libraries(test_operators_v2 PRIVATE mle_core)
-    add_test(NAME test_operators_v2 COMMAND test_operators_v2)
-    
-    add_executable(test_format_v2
-        tests/test_format_v2.cpp
-    )
-    target_link_libraries(test_format_v2 PRIVATE mle_core)
-    add_test(NAME test_format_v2 COMMAND test_format_v2)
+if(MLE_BUILD_TESTS)
+  enable_testing()
+  add_executable(mle_native_tests tests/test_native.cpp)
+  target_link_libraries(mle_native_tests PRIVATE mle_core)
+  target_include_directories(mle_native_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  add_test(NAME native_tests COMMAND mle_native_tests)
+  add_test(NAME native_tests_scalar COMMAND mle_native_tests --force-scalar)
+  add_executable(mle_fuzz_smoke tests/fuzz_model_loader.cpp)
+  target_link_libraries(mle_fuzz_smoke PRIVATE mle_core)
+  target_compile_definitions(mle_fuzz_smoke PRIVATE MLE_FUZZ_STANDALONE)
+  add_test(NAME fuzz_smoke COMMAND mle_fuzz_smoke 20000)
+  if(MLE_BUILD_C_API)
+    add_executable(mle_c_api_test tests/test_c_api.c)
+    target_link_libraries(mle_c_api_test PRIVATE mle_c)
+    add_test(NAME c_api_test COMMAND mle_c_api_test)
+  endif()
 endif()
 
-# Install
-install(TARGETS mle_core
-    ARCHIVE DESTINATION lib
-    LIBRARY DESTINATION lib
-)
+if(MLE_BUILD_FUZZER)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "MLE_BUILD_FUZZER requires Clang (libFuzzer)")
+  endif()
+  add_executable(mle_fuzz_loader tests/fuzz_model_loader.cpp)
+  target_link_libraries(mle_fuzz_loader PRIVATE mle_core)
+  target_compile_options(mle_fuzz_loader PRIVATE -fsanitize=fuzzer)
+  target_link_options(mle_fuzz_loader PRIVATE -fsanitize=fuzzer)
+endif()
 
-install(DIRECTORY include/
-    DESTINATION include/mle
-)
-    add_executable(test_comprehensive
-        test_comprehensive.cpp
-    )
-    
-    target_link_libraries(test_comprehensive PRIVATE
-        mle_core
-    )
-    
-    add_executable(test_all_operators
-        tests/test_all_operators.cpp
-    )
-    
-    target_link_libraries(test_all_operators PRIVATE
-        mle_core
-    )
+include(GNUInstallDirs)
+if(MLE_TOP_LEVEL AND MLE_BUILD_C_API)
+  install(TARGETS mle_c RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+          ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+  install(FILES include/mle/c_api.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/mle)
+endif()

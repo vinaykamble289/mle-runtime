@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAQ — MLE Runtime</title>
+<meta name="description" content="Frequently asked questions about MLE Runtime: safety, accuracy, performance, supported models, and how it compares with ONNX Runtime and pickle.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html"><span class="logo">mle</span> MLE Runtime</a>
+    <nav class="nav">
+      <a href="index.html">Home</a>
+      <a href="guide.html">User guide</a>
+      <a href="docs.html">Docs</a>
+      <a href="demo.html">Demo</a>
+      <a href="faq.html" class="active">FAQ</a>
+      <a href="https://github.com/vinaykamble289/mle-runtime">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap narrow" style="padding:2rem 1.25rem 4rem">
+  <h1 style="margin-top:0">Frequently asked questions</h1>
+
+  <h2>The basics</h2>
+  <details open><summary>What is MLE Runtime, in one sentence?</summary>
+    <p>A converter plus a native C++ inference engine. You export a trained scikit-learn, XGBoost or LightGBM model (or an ONNX graph) to a single
+      <code>.mle</code> file, and you can run that file anywhere with only <code>numpy</code> and <code>mle-runtime</code> installed.</p></details>
+
+  <details><summary>Who is it for?</summary>
+    <p>Teams that serve classical ML models in production, especially low-latency APIs, serverless functions and containers. It also suits anyone who
+      needs to accept model files they didn't create, without the risk that comes with pickle.</p></details>
+
+  <details><summary>Is it production-ready?</summary>
+    <p>Not yet. 3.0.0a1 is an <strong>alpha</strong>. The engine, converters and file format have a large test suite: framework parity, hostile-input and fuzz tests,
+      and sanitizer builds. But 3.0 is a new codebase, the <code>.mle</code> v3 format may still change before 3.0.0 final, and there has been no external security review.
+      Pin the version, validate exports against your own data, and keep the original model for now.</p></details>
+
+  <details><summary>Is it free?</summary>
+    <p>Yes. It is open source under the MIT license.</p></details>
+
+  <h2>Safety</h2>
+  <details><summary>Why not just use pickle or joblib?</summary>
+    <p>Loading a pickle runs code that the file's author chose, so a pickle from an untrusted source is a remote-code-execution risk.
+      Pickles also need the exact training libraries at load time, often at compatible versions. A <code>.mle</code> file contains only a graph, tensors and JSON.
+      There is nothing in it to execute.</p></details>
+
+  <details><summary>Can a malicious .mle file harm my server?</summary>
+    <p>The design assumes it will try. The loader checks every offset and length against the file before using it, validates the graph before running it,
+      enforces limits on decompression and memory, and rejects any corruption it detects. The test suite flips every byte of a reference file and expects
+      each change to be caught. Hypothesis and libFuzzer generate hostile files. No software is bug-free, though. If you find a way to crash or fool the loader,
+      please report it privately, following <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/SECURITY.md">SECURITY.md</a>.</p></details>
+
+  <details><summary>What does signing protect against?</summary>
+    <p>A model file swapped or edited between your training pipeline and production. Sign with your private key at export, and pass the matching public key to
+      <code>mle.load</code>. Any change to the file, or a file signed by anyone else, is refused with <code>SignatureError</code>.
+      A signature proves where a file came from and that it hasn't changed. It says nothing about whether the model is good.</p></details>
+
+  <details><summary>Does MLE implement its own cryptography?</summary>
+    <p>No. Ed25519 and SHA-256 come from the widely used <code>cryptography</code> package (OpenSSL). MLE's own code uses only CRC-32, and only to detect accidental corruption.</p></details>
+
+  <h2>Accuracy</h2>
+  <details><summary>Will predictions be exactly the same as my original model?</summary>
+    <p>Labels: yes, in every parity test. Probabilities and values: for float64 frameworks such as scikit-learn and LightGBM, they agree to within about 1e-9 relative, and usually
+      to the last bit or two (≤ 3.3e-16 in the benchmarks). XGBoost computes in float32, so it agrees to float32 precision (about 1e-7).
+      <code>export(..., example_inputs=X)</code> checks this on your own data, and refuses to write the file if the outputs differ.</p></details>
+
+  <details><summary>What happens with a model MLE doesn't support?</summary>
+    <p>Export fails with <code>UnsupportedModelError</code> and a precise reason, for example <em>"OneHotEncoder(handle_unknown='error') raises at predict time on unknown categories, which cannot be reproduced in a graph; use handle_unknown='ignore'"</em>.
+      MLE never approximates silently, and it never falls back to calling the original framework.
+      Run <code>mle.check_compatibility(model)</code> to find out beforehand.</p></details>
+
+  <details><summary>Which models are supported?</summary>
+    <p>76 scikit-learn types, including pipelines and ColumnTransformers; XGBoost <code>gbtree</code> models; LightGBM models; and ONNX graphs built from about 50 common operators.
+      See the <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/COMPATIBILITY_MATRIX.md">compatibility matrix</a>.
+      Not yet supported: SVMs with kernels, k-nearest neighbours, sklearn MLPs, CatBoost, ONNX convolutions and RNNs.</p></details>
+
+  <details><summary>What about deep learning models?</summary>
+    <p>Export PyTorch or TensorFlow models to ONNX, then run <code>mle.convert</code>. Today that works for MLP-style networks: dense layers, activations, normalisation.
+      Convolutions, recurrent layers and transformers are not supported yet. For those, ONNX Runtime is the better choice for now.</p></details>
+
+  <h2>Performance</h2>
+  <details><summary>How much faster is it?</summary>
+    <p>On our benchmark machine, single-row latency was 5–98× lower than calling each framework's own <code>predict_proba</code>, and a cold start (new process, import, load)
+      took about 0.25 s instead of about 3 s. At batch 1,000, MLE was 1.3–5.2× faster for the scikit-learn models and 1.4× faster for LightGBM,
+      but <strong>2.3× slower for XGBoost</strong>. These numbers come from one machine. Run <code>benchmarks/run_benchmarks.py</code> on yours.</p></details>
+
+  <details><summary>Where does the speed come from?</summary>
+    <p>Mostly from skipping per-call overhead: input validation, Python dispatch, and framework setup. The rest comes from compact tree layouts, memory-mapped weights,
+      AVX2/FMA kernels and a thread pool. Faster cold starts happen because neither scikit-learn nor XGBoost has to be imported.</p></details>
+
+  <details><summary>Does it use my GPU?</summary>
+    <p>No. 3.0 runs on the CPU only, using AVX2/FMA on x86-64 with a portable scalar fallback elsewhere. GPU support is on the roadmap, but nothing ships until it has been tested on real hardware.</p></details>
+
+  <h2>Comparisons</h2>
+  <details><summary>How is this different from ONNX Runtime?</summary>
+    <p>ONNX Runtime is a mature, general-purpose engine with broad operator coverage, including deep learning and GPUs. If your model already converts cleanly to ONNX
+      and you need that breadth, use it. MLE Runtime focuses on classical ML. It has first-party, parity-tested converters for whole scikit-learn pipelines and boosted trees,
+      parity validation built into export, signed artifacts, and a deliberately small, hardened loader. MLE can also import a subset of ONNX.</p></details>
+
+  <details><summary>How is it different from Treelite, m2cgen or Hummingbird?</summary>
+    <p>Those projects compile or translate models into native code, source code or tensor programs, which is a different set of trade-offs. MLE keeps the model as data:
+      a single signed file, read by one engine, with no compiler at deployment and no generated code to review.</p></details>
+
+  <h2>Practical</h2>
+  <details><summary>Which platforms and Python versions are supported?</summary>
+    <p>Python 3.10–3.15. The CI release builds wheels for Linux (x86-64 and aarch64), macOS (Intel and Apple Silicon) and Windows (x86-64), and runs the test suite against each wheel.
+      Development testing was done on Windows x86-64 and Linux x86-64. On other platforms, pip builds from source with CMake and a C++17 compiler.</p></details>
+
+  <details><summary>I used MLE Runtime 2.x. What do I do?</summary>
+    <p>2.x files contain pickled objects, and 3.0 refuses to load them. Re-export from the original model, or, for files you fully trust, run
+      <code>mle migrate old.mle -o new.mle --trust-pickle</code>. Most 2.x function names still work. See the
+      <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/docs/migration-2.x-to-3.0.md">migration guide</a>.</p></details>
+
+  <details><summary>Can I use it without Python?</summary>
+    <p>Yes, from C or C++, through the stable C ABI (<code>mle/c_api.h</code>). Bindings for other languages are planned.</p></details>
+
+  <details><summary>Does the file format stay stable?</summary>
+    <p>From 3.0.0 final, yes: format changes will follow the versioning rules in the specification, and readers reject anything they don't understand. During the 3.0 pre-releases it may still change,
+      so re-export your models when you upgrade between alphas.</p></details>
+
+  <details><summary>How can I help?</summary>
+    <p>Try it on your models and <a href="https://github.com/vinaykamble289/mle-runtime/issues">open an issue</a> for anything that fails to convert or disagrees with your framework.
+      Benchmark it on your hardware, or pick a roadmap item. See <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>.</p></details>
+</div>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div>MLE Runtime · MIT License · © Vinay Kamble</div>
+    <div><a href="https://pypi.org/project/mle-runtime/">PyPI</a> · <a href="https://github.com/vinaykamble289/mle-runtime">GitHub</a></div>
+  </div>
+</footer>
+</body>
+</html>

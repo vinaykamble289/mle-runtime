@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MLE Runtime — live demo</title>
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="/"><span class="logo">mle</span> MLE Runtime <span class="badge">local demo</span></a>
+    <nav class="nav">
+      <a href="https://vinaykamble289.github.io/mle-runtime/guide.html" target="_blank" rel="noopener">User guide</a>
+      <a href="https://vinaykamble289.github.io/mle-runtime/docs.html" target="_blank" rel="noopener">Docs</a>
+      <a href="https://github.com/vinaykamble289/mle-runtime" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <p class="small muted" id="sysline" style="margin-top:1rem">Connecting to the local runtime…</p>
+  <div class="app">
+    <aside>
+      <h3 style="margin-top:0">Models</h3>
+      <div class="model-list" id="models"></div>
+      <h3>Your own model</h3>
+      <div class="drop" id="drop">
+        Drop a <code>.mle</code> file here<br>or <label for="file" style="display:inline;color:var(--accent-2);cursor:pointer">choose one</label>
+        <input type="file" id="file" accept=".mle" hidden>
+        <div class="small" style="margin-top:.5rem">Uploads are handled as untrusted input and never leave this machine.</div>
+      </div>
+      <p class="small" id="upload-msg"></p>
+    </aside>
+
+    <main>
+      <h2 id="m-title" style="margin-top:0">…</h2>
+      <p class="muted small" id="m-sub"></p>
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="predict">Predict</button>
+        <button class="tab" data-tab="inspect">Inspect</button>
+        <button class="tab" data-tab="bench">Benchmark</button>
+        <button class="tab" data-tab="tamper">Tamper test</button>
+      </div>
+
+      <div class="panel active" id="p-predict">
+        <p class="small">One row per line, comma-separated features. The first rows of the training data are filled in;
+          edit them, or leave a value empty for a missing value (NaN).</p>
+        <label for="rows">Input rows <span class="muted" id="feat-hint"></span></label>
+        <textarea id="rows" spellcheck="false"></textarea>
+        <div class="row">
+          <div><label for="method">Method</label><select id="method"></select></div>
+          <button class="btn btn-primary" id="run">Run with MLE</button>
+        </div>
+        <div class="out" id="pred-out"></div>
+      </div>
+
+      <div class="panel" id="p-inspect">
+        <p class="small">Reads the header, section table and metadata and validates the file end to end:
+          structure, SHA-256 manifest, signature, graph, types and the native execution plan.
+          Nothing from the file is executed.</p>
+        <button class="btn btn-primary" id="inspect">Inspect &amp; validate</button>
+        <div class="out" id="inspect-out"></div>
+      </div>
+
+      <div class="panel" id="p-bench">
+        <p class="small">Latency of the native engine, with the original scikit-learn model run on the same input
+          for comparison (sample models only). Results depend on your machine.</p>
+        <div class="row">
+          <div><label for="batch">Batch size</label><input type="number" id="batch" value="1" min="1" max="10000"></div>
+          <button class="btn btn-primary" id="bench">Run benchmark</button>
+        </div>
+        <div class="out" id="bench-out"></div>
+      </div>
+
+      <div class="panel" id="p-tamper">
+        <p class="small">Copies the model, flips one bit at the chosen byte offset, and asks <code>mle.load</code> to open the copy.
+          The format's checksums and SHA-256 manifest should reject every such change.</p>
+        <div class="row">
+          <div><label for="offset">Byte offset</label><input type="number" id="offset" min="0"></div>
+          <button class="btn btn-light" id="rand-offset">Random offset</button>
+          <button class="btn btn-primary" id="tamper">Flip a bit &amp; load</button>
+        </div>
+        <div class="out" id="tamper-out"></div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let models = [], current = null;
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const j = await r.json();
+  if (!r.ok) throw new Error((j.error_type ? j.error_type + ": " : "") + j.error);
+  return j;
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const fmt = (v) => typeof v === "number" ? (Number.isInteger(v) ? v : (Math.abs(v) < 1e-3 && v !== 0 ? v.toExponential(2) : v.toFixed(4))) : esc(v);
+const fmtRow = (r) => Array.isArray(r) ? r.map(fmt).join(", ") : fmt(r);
+const busy = async (btn, fn) => { btn.disabled = true; try { await fn(); } finally { btn.disabled = false; } };
+const errBox = (el, e) => el.innerHTML = `<div class="note bad"><p><strong>${esc(e.message)}</strong></p></div>`;
+
+function renderModels() {
+  $("models").innerHTML = models.map(m => `
+    <button class="model-item ${current && m.id === current.id ? "active" : ""}" data-id="${esc(m.id)}">
+      <div class="t">${esc(m.title)}</div>
+      <div class="m">${esc(m.framework || "")} · ${esc(m.model_type || "")} · ${(m.file_size_bytes / 1024).toFixed(1)} KB${m.signed ? " · signed" : ""}</div>
+    </button>`).join("") || `<p class="small muted">No sample models: install scikit-learn, or upload a .mle file.</p>`;
+  document.querySelectorAll(".model-item").forEach(b => b.onclick = () => select(b.dataset.id));
+}
+
+function select(id) {
+  current = models.find(m => m.id === id);
+  renderModels();
+  $("m-title").textContent = current.title;
+  $("m-sub").innerHTML = `${esc(current.framework)} <code>${esc(current.model_type)}</code> · task: ${esc(current.task)} · ${current.n_features} features
+    · engine: ${esc(current.provider)} (${esc(current.kernel_isa)})${current.parity === true ? ' · <span class="ok">parity verified at export</span>' : ""}`;
+  $("method").innerHTML = current.methods.map(m => `<option ${m === "predict" ? "selected" : ""}>${esc(m)}</option>`).join("");
+  $("feat-hint").textContent = current.feature_names && current.feature_names.length ? `(${current.feature_names.slice(0, 4).join(", ")}${current.feature_names.length > 4 ? ", …" : ""})` : "";
+  $("rows").value = (current.examples || [Array(current.n_features).fill(0)]).map(r => r.map(v => +v.toFixed(4)).join(", ")).join("\n");
+  $("offset").value = Math.floor(current.file_size_bytes / 2);
+  ["pred-out", "inspect-out", "bench-out", "tamper-out"].forEach(i => $(i).innerHTML = "");
+}
+
+function label(m, v) {
+  if (m.target_names && Number.isInteger(v) && m.target_names[v] !== undefined) return `${v} (${esc(m.target_names[v])})`;
+  return fmt(v);
+}
+
+$("run").onclick = () => busy($("run"), async () => {
+  const out = $("pred-out");
+  try {
+    const r = await api("/api/predict", {model: current.id, rows: $("rows").value, method: $("method").value});
+    const hasFw = r.framework_output !== undefined;
+    let rows = r.output.map((o, i) => `<tr><td class="num">${i + 1}</td><td><code>${r.method === "predict" ? label(current, o) : fmtRow(o)}</code></td>${hasFw ? `<td><code>${r.method === "predict" ? label(current, r.framework_output[i]) : fmtRow(r.framework_output[i])}</code></td>` : ""}</tr>`).join("");
+    let agree = "";
+    if (r.max_abs_diff !== undefined) agree = `<span class="${r.max_abs_diff < 1e-9 ? "ok" : "err"}">max |difference| = ${r.max_abs_diff.toExponential(2)}</span>`;
+    if (r.identical !== undefined) agree = r.identical ? `<span class="ok">identical outputs</span>` : `<span class="err">outputs differ</span>`;
+    out.innerHTML = `<p class="small">${r.rows} row(s) · MLE ${r.latency_ms.toFixed(3)} ms${hasFw ? ` · scikit-learn ${r.framework_latency_ms.toFixed(3)} ms · ${agree}` : ""}
+      <span class="muted">(single call, includes Python overhead)</span></p>
+      <table><thead><tr><th class="num">#</th><th>MLE Runtime</th>${hasFw ? "<th>scikit-learn (original model)</th>" : ""}</tr></thead><tbody>${rows}</tbody></table>`;
+  } catch (e) { errBox(out, e); }
+});
+
+$("inspect").onclick = () => busy($("inspect"), async () => {
+  const out = $("inspect-out");
+  try {
+    const r = await api("/api/inspect", {model: current.id});
+    const g = r.graph || {};
+    out.innerHTML = `
+      <div class="note"><p><strong>${r.validate.valid ? "Valid" : "Invalid"}</strong> · checks passed: ${r.validate.checks.map(c => `<code>${esc(c)}</code>`).join(" ")}</p></div>
+      <dl class="kv">
+        <dt>format</dt><dd>v${esc(r.format_version)}${r.compressed ? " (compressed)" : ""}</dd>
+        <dt>file size</dt><dd>${r.file_size_bytes.toLocaleString()} bytes</dd>
+        <dt>integrity</dt><dd>${esc(r.integrity)}</dd>
+        <dt>signed</dt><dd>${r.signed ? "yes (Ed25519)" : "no"}</dd>
+        <dt>tensors</dt><dd>${r.tensors}</dd>
+        <dt>graph</dt><dd>${esc(JSON.stringify(g))}</dd>
+      </dl>
+      <h3>Sections</h3>
+      <table><thead><tr><th>name</th><th class="num">offset</th><th class="num">stored bytes</th><th>compression</th></tr></thead><tbody>
+      ${r.sections.map(s => `<tr><td><code>${esc(s.name)}</code></td><td class="num">${s.offset}</td><td class="num">${s.stored_size.toLocaleString()}</td><td>${esc(s.compression)}</td></tr>`).join("")}
+      </tbody></table>
+      <h3>Metadata</h3><pre>${esc(JSON.stringify(r.metadata, null, 2))}</pre>`;
+  } catch (e) { errBox(out, e); }
+});
+
+$("bench").onclick = () => busy($("bench"), async () => {
+  const out = $("bench-out");
+  out.innerHTML = `<p class="small muted">Running…</p>`;
+  try {
+    const r = await api("/api/benchmark", {model: current.id, batch: +$("batch").value});
+    const m = r.mle, f = r.framework;
+    const max = Math.max(m.p50_ms, f ? f.p50_ms : 0);
+    const bar = (cls, v) => `<div class="bar-line"><div class="bar ${cls}" style="width:${Math.max(1, 100 * v / max)}%"></div><span class="bar-val">${v.toFixed(3)} ms</span></div>`;
+    out.innerHTML = `
+      <div class="legend"><span class="l-mle">MLE Runtime</span>${f ? '<span class="l-fw">scikit-learn</span>' : ""}</div>
+      <div class="bars"><div class="bar-row"><div><code>${esc(r.method)}</code>, batch ${m.batch_size}<br><span class="small muted">median (p50)</span></div>
+        <div class="bar-track">${bar("mle", m.p50_ms)}${f ? bar("fw", f.p50_ms) : ""}</div></div></div>
+      <dl class="kv" style="margin-top:1rem">
+        <dt>MLE p50 / p95 / p99</dt><dd>${m.p50_ms.toFixed(3)} / ${m.p95_ms.toFixed(3)} / ${m.p99_ms.toFixed(3)} ms</dd>
+        <dt>throughput</dt><dd>${Math.round(m.throughput_samples_per_s).toLocaleString()} rows/s</dd>
+        <dt>engine</dt><dd>${esc(m.provider)}, ${esc(m.kernel_isa)}, ${m.threads} threads, ${m.runs} runs</dd>
+        ${f ? `<dt>scikit-learn p50 / p95</dt><dd>${f.p50_ms.toFixed(3)} / ${f.p95_ms.toFixed(3)} ms</dd>
+               <dt>ratio</dt><dd>${f.p50_ms >= m.p50_ms ? `MLE ${(f.p50_ms / m.p50_ms).toFixed(1)}× faster` : `<span class="slower">MLE ${(m.p50_ms / f.p50_ms).toFixed(1)}× slower</span>`}</dd>` : ""}
+      </dl>`;
+  } catch (e) { errBox(out, e); }
+});
+
+$("rand-offset").onclick = () => { $("offset").value = Math.floor(Math.random() * current.file_size_bytes); };
+$("tamper").onclick = () => busy($("tamper"), async () => {
+  const out = $("tamper-out");
+  try {
+    const r = await api("/api/tamper", {model: current.id, offset: +$("offset").value});
+    out.innerHTML = r.rejected
+      ? `<div class="note"><p><span class="ok">Rejected.</span> Flipped a bit at byte ${r.offset.toLocaleString()} of ${r.file_size.toLocaleString()}.
+         <code>mle.load</code> raised <code>${esc(r.error_type)}</code>:</p><pre>${esc(r.message)}</pre></div>`
+      : `<div class="note bad"><p><strong>Loaded a modified file.</strong> Please report this as a security issue.</p></div>`;
+  } catch (e) { errBox(out, e); }
+});
+
+document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
+  document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x === t));
+  document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === "p-" + t.dataset.tab));
+});
+
+async function upload(file) {
+  const msg = $("upload-msg");
+  msg.innerHTML = "Loading…";
+  try {
+    const r = await fetch("/api/upload", {method: "POST", headers: {"X-Filename": file.name}, body: await file.arrayBuffer()});
+    const j = await r.json();
+    if (!r.ok) throw new Error((j.error_type ? j.error_type + ": " : "") + j.error);
+    models.push(j);
+    msg.innerHTML = `<span class="ok">Loaded ${esc(file.name)}</span>`;
+    select(j.id);
+  } catch (e) { msg.innerHTML = `<span class="err">Rejected: ${esc(e.message)}</span>`; }
+}
+$("file").onchange = (e) => e.target.files[0] && upload(e.target.files[0]);
+const drop = $("drop");
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); e.dataTransfer.files[0] && upload(e.dataTransfer.files[0]); };
+
+(async () => {
+  try {
+    const info = await api("/api/info");
+    models = info.models;
+    const s = info.system;
+    $("sysline").textContent = `mle-runtime ${s.mle_runtime || ""} · Python ${s.python || ""} · ${s.platform || ""}`;
+    renderModels();
+    if (models.length) select(models[0].id);
+  } catch (e) { $("sysline").innerHTML = `<span class="err">Cannot reach the demo server: ${esc(e.message)}</span>`; }
+})();
+</script>
+</body>
+</html>

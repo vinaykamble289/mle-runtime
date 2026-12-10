@@ -50,3 +50,10 @@ sdk/python/build/
 sdk/python/dist/
 sdk/java/target/
 sdk/cpp/build/
+.venv/
+# Native build outputs
+build/
+mle_runtime/_core*.pyd
+mle_runtime/_core*.so
+*.mle.tmp
+.mle-*.tmp

@@ -2,100 +2,125 @@ name: CI
 
 on:
   push:
-    branches: [ main, master, develop ]
+    branches: [main, "dev/**"]
   pull_request:
-    branches: [ main, master, develop ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test:
-    name: Test on ${{ matrix.os }} with Python ${{ matrix.python-version }}
+  python:
+    name: Python ${{ matrix.python }} / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ["3.8", "3.10", "3.11"]
-
+        python: ["3.10", "3.13", "3.15"]
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      with:
-        submodules: recursive
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install (builds the native extension)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ".[dev,all]" pandas
+      - name: Test installed package (not the source tree)
+        shell: bash
+        run: |
+          mkdir -p /tmp/run && cd /tmp/run
+          python -c "import mle_runtime, sys; print(mle_runtime.__file__); sys.exit(0 if mle_runtime._native.available() else 1)"
+          python -m pytest "$GITHUB_WORKSPACE/tests" -q --import-mode=importlib -p no:cacheprovider
+      - name: mle doctor
+        run: mle doctor
 
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: ${{ matrix.python-version }}
+  native:
+    name: Native tests / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure
+        run: cmake -S cpp_core -B build/native -DMLE_BUILD_TESTS=ON -DMLE_BUILD_C_API=ON -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build/native --config Release
+      - name: Test
+        run: ctest --test-dir build/native -C Release --output-on-failure
 
-    - name: Install CMake
-      uses: lukka/get-cmake@latest
-
-    - name: Install Python dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install pytest numpy pybind11 setuptools wheel
-
-    - name: Build C++ core (Linux/macOS)
-      if: runner.os != 'Windows'
-      working-directory: cpp_core
-      run: |
-        mkdir -p build
-        cd build
-        cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON ..
-        cmake --build . --config Release
-
-    - name: Build C++ core (Windows)
-      if: runner.os == 'Windows'
-      working-directory: cpp_core
-      run: |
-        mkdir build
-        cd build
-        cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON ..
-        cmake --build . --config Release
-
-    - name: Run C++ tests (Linux/macOS)
-      if: runner.os != 'Windows'
-      working-directory: cpp_core/build
-      run: ctest --output-on-failure
-
-    - name: Run C++ tests (Windows)
-      if: runner.os == 'Windows'
-      working-directory: cpp_core/build
-      run: ctest -C Release --output-on-failure
-
-    - name: Build Python package
-      working-directory: sdk/python
-      run: |
-        pip install -e .
-
-    - name: Run Python tests
-      working-directory: sdk/python
-      run: |
-        pytest tests/ -v || echo "Tests not found or failed"
-
-  lint:
-    name: Lint and Format Check
+  sanitizers:
+    name: Sanitizers (${{ matrix.sanitizer }})
     runs-on: ubuntu-latest
-
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: ["address,undefined", "thread"]
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - name: Build with Clang + sanitizers
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          cmake -S cpp_core -B build/san -DMLE_BUILD_TESTS=ON -DMLE_BUILD_C_API=ON \
+                -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMLE_SANITIZE=${{ matrix.sanitizer }}
+          cmake --build build/san
+      - name: Test
+        env:
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+          ASAN_OPTIONS: detect_leaks=1
+        run: ctest --test-dir build/san --output-on-failure
 
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: "3.10"
+  fuzz:
+    name: libFuzzer (10 minutes)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build fuzzer
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          cmake -S cpp_core -B build/fuzz -DMLE_BUILD_FUZZER=ON -DMLE_BUILD_TESTS=OFF -DMLE_BUILD_C_API=OFF \
+                -DMLE_SANITIZE=address,undefined -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build/fuzz --target mle_fuzz_loader
+      - name: Seed corpus
+        run: |
+          python -m pip install numpy
+          mkdir -p corpus
+          PYTHONPATH=. python - <<'EOF'
+          import numpy as np
+          from mle_runtime.format import write_model
+          from mle_runtime.ir.graph import GraphBuilder
+          b = GraphBuilder()
+          x = b.input("X", "float64", ["N", 4])
+          y = b.op("Softmax", [b.op("Gemm", [x, b.const(np.eye(4), "w"), b.const(np.zeros(4), "b")])], axis=1)
+          b.rename(y, "y"); b.output("y", "float64", ["N", 4])
+          write_model("corpus/seed.mle", b.graph, {"task": "graph", "methods": {}})
+          EOF
+      - name: Fuzz
+        run: ./build/fuzz/bin/mle_fuzz_loader corpus -max_total_time=600 -rss_limit_mb=2048
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: fuzz-crashes
+          path: crash-*
 
-    - name: Install linting tools
-      run: |
-        pip install black flake8 mypy
-
-    - name: Check formatting with black
-      working-directory: sdk/python
-      run: |
-        black --check mle_runtime/ || echo "Black formatting check skipped"
-
-    - name: Lint with flake8
-      working-directory: sdk/python
-      run: |
-        flake8 mle_runtime/ --count --select=E9,F63,F7,F82 --show-source --statistics || echo "Flake8 check skipped"
+  docs-and-manifest:
+    name: Generated docs and feature manifest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install numpy pytest
+      - run: python scripts/gen_operator_docs.py --check
