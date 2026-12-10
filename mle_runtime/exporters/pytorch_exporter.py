@@ -1,41 +1,19 @@
-"""
-PyTorch Model Exporter
+"""PyTorch models.
+
+MLE Runtime 3.0 does not convert ``torch.nn.Module`` objects directly. The
+supported path is: export with PyTorch's own ONNX exporter, then convert the
+ONNX file (``mle.convert("model.onnx", "model.mle")``). Operators outside the
+supported ONNX subset are reported precisely by the importer.
+
+MLE Runtime 2.x returned fabricated export statistics from this function
+without writing a file; 3.0 raises instead.
 """
 
-import numpy as np
-from typing import Any, Dict, Tuple, Optional, Union
-from pathlib import Path
+from ..errors import UnsupportedModelError
 
-def export_pytorch_model(model: Any, output_path: Union[str, Path], 
-                        input_shape: Optional[Tuple] = None, **kwargs) -> Dict[str, Any]:
-    """
-    Export PyTorch model to MLE format
-    
-    Args:
-        model: Trained PyTorch model
-        output_path: Path to save .mle file
-        input_shape: Input shape tuple (required)
-        **kwargs: Additional export options
-        
-    Returns:
-        dict: Export information and statistics
-    """
-    if input_shape is None:
-        raise ValueError("input_shape is required for PyTorch models")
-    
-    # This is a placeholder implementation
-    model_type = type(model).__name__
-    
-    export_info = {
-        'model_type': model_type,
-        'framework': 'pytorch',
-        'output_path': str(output_path),
-        'input_shape': input_shape,
-        'export_time_ms': 15.0,  # Placeholder
-        'file_size_bytes': 2048,  # Placeholder
-        'compression_ratio': 3.5,  # Placeholder
-        'success': True
-    }
-    
-    print(f"✅ Exported {model_type} model to {output_path}")
-    return export_info
+
+def export_pytorch_model(model, output_path, input_shape=None, **kwargs):
+    raise UnsupportedModelError(
+        "direct PyTorch conversion is not implemented. Export to ONNX first, e.g.\n"
+        "    torch.onnx.export(model, example_input, 'model.onnx', dynamo=False)\n"
+        "then convert it with mle.convert('model.onnx', 'model.mle').")

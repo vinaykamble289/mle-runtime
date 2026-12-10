@@ -1,87 +1,91 @@
 [build-system]
-requires = ["setuptools>=45", "wheel", "setuptools_scm[toml]>=6.2"]
-build-backend = "setuptools.build_meta"
+requires = ["scikit-build-core>=0.10", "pybind11>=2.13"]
+build-backend = "scikit_build_core.build"
 
 [project]
 name = "mle-runtime"
 dynamic = ["version"]
-description = "High-performance machine learning inference engine that outperforms joblib by 10-100x"
+description = "Portable, security-conscious machine-learning inference runtime with a native C++ CPU engine"
 readme = "README.md"
-license = {text = "MIT"}
-authors = [
-    {name = "Vinay Kamble", email = "vinaykamble289@gmail.com"}
-]
-maintainers = [
-    {name = "MLE Runtime Team", email = "contact@mle-runtime.org"}
-]
-keywords = [
-    "machine learning", "inference", "runtime", "performance", 
-    "joblib", "scikit-learn", "pytorch", "tensorflow", "compression",
-    "serialization", "model deployment", "edge computing"
-]
+license = { text = "MIT" }
+authors = [{ name = "Vinay Kamble", email = "vinaykamble289@gmail.com" }]
+maintainers = [{ name = "Vinay Kamble", email = "vinaykamble289@gmail.com" }]
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.21"]
+keywords = ["machine learning", "inference", "runtime", "scikit-learn", "xgboost", "lightgbm", "onnx",
+            "model serialization", "memory-mapped", "c++"]
 classifiers = [
-    "Development Status :: 4 - Beta",
-    "Intended Audience :: Developers",
-    "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
-    "Operating System :: OS Independent",
-    "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.8",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: C++",
-    "Topic :: Scientific/Engineering :: Artificial Intelligence",
-    "Topic :: Software Development :: Libraries :: Python Modules",
-    "Topic :: System :: Archiving :: Compression",
-]
-requires-python = ">=3.8"
-dependencies = [
-    "numpy>=1.19.0",
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
+  "Programming Language :: C++",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
+  "Programming Language :: Python :: Implementation :: CPython",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 
 [project.optional-dependencies]
-dev = [
-    "pytest>=6.0",
-    "pytest-cov>=2.0",
-    "black>=21.0",
-    "flake8>=3.8",
-    "mypy>=0.800",
-]
-sklearn = ["scikit-learn>=1.0.0"]
-pytorch = ["torch>=1.9.0"]
-tensorflow = ["tensorflow>=2.6.0"]
-xgboost = ["xgboost>=1.5.0"]
-lightgbm = ["lightgbm>=3.2.0"]
-catboost = ["catboost>=1.0.0"]
-all = [
-    "scikit-learn>=1.0.0",
-    "torch>=1.9.0", 
-    "tensorflow>=2.6.0",
-    "xgboost>=1.5.0",
-    "lightgbm>=3.2.0",
-    "catboost>=1.0.0",
-]
+sklearn = ["scikit-learn>=1.2"]
+boosting = ["xgboost>=1.7", "lightgbm>=3.3"]
+onnx = ["onnx>=1.14"]
+security = ["cryptography>=41"]
+dev = ["pytest>=7", "hypothesis>=6", "scikit-learn>=1.2", "cryptography>=41", "onnx>=1.14", "build>=1"]
+all = ["scikit-learn>=1.2", "xgboost>=1.7", "lightgbm>=3.3", "onnx>=1.14", "cryptography>=41"]
 
 [project.scripts]
-mle-runtime = "mle_runtime.cli:main"
-mle-export = "mle_runtime.exporters.cli:export_main"
-mle-inspect = "mle_runtime.cli:inspect_main"
-mle-benchmark = "mle_runtime.cli:benchmark_main"
+mle = "mle_runtime.cli.main:main"
+mle-runtime = "mle_runtime.cli.main:main"
+mle-export = "mle_runtime.cli.main:legacy_export"
+mle-inspect = "mle_runtime.cli.main:legacy_inspect"
+mle-benchmark = "mle_runtime.cli.main:legacy_benchmark"
 
 [project.urls]
 Homepage = "https://github.com/vinaykamble289/mle-runtime"
-Documentation = "https://mle-runtime.readthedocs.io/"
 Repository = "https://github.com/vinaykamble289/mle-runtime"
-"Bug Tracker" = "https://github.com/vinaykamble289/mle-runtime/issues"
+Issues = "https://github.com/vinaykamble289/mle-runtime/issues"
+Documentation = "https://vinaykamble289.github.io/mle-runtime/"
+Changelog = "https://github.com/vinaykamble289/mle-runtime/blob/main/CHANGELOG.md"
 
-[tool.setuptools]
-packages = ["mle_runtime", "mle_runtime.exporters"]
-include-package-data = true
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+build-dir = "build/{wheel_tag}"
+wheel.packages = ["mle_runtime"]
+cmake.build-type = "Release"
+sdist.exclude = [".venv", "build", "dist", "cpp_core/legacy", "benchmarks/results/raw", "*.mle"]
 
-[tool.setuptools.package-data]
-mle_runtime = ["*.so", "*.dll", "*.dylib"]
+[tool.scikit-build.cmake.define]
+MLE_BUILD_TESTS = "OFF"
+MLE_BUILD_C_API = "OFF"
 
-[tool.setuptools_scm]
-write_to = "mle_runtime/_version.py"
+[tool.scikit-build.metadata.version]
+provider = "scikit_build_core.metadata.regex"
+input = "mle_runtime/_version.py"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "slow: long-running tests",
+]
+filterwarnings = ["error::pytest.PytestReturnNotNoneWarning"]
+
+[tool.cibuildwheel]
+# CPython 3.10-3.15 on 64-bit Linux (glibc), macOS and Windows. musllinux is left out of
+# the 3.0 alphas because it has never been tested.
+build = "cp310-* cp311-* cp312-* cp313-* cp314-* cp315-*"
+skip = "*-musllinux* *-win32 *-manylinux_i686"
+test-requires = ["pytest", "hypothesis", "scikit-learn", "cryptography"]
+test-command = "pytest {project}/tests -q -x --import-mode=importlib -p no:cacheprovider"
+
+[tool.cibuildwheel.macos]
+environment = { MACOSX_DEPLOYMENT_TARGET = "11.0" }

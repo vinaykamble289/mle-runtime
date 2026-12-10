@@ -1,97 +1,50 @@
+"""MLE Runtime — portable machine-learning inference with a native C++ engine.
+
+    import mle_runtime as mle
+    info = mle.export(model, "model.mle", example_inputs=X[:16])
+    session = mle.load("model.mle")
+    y = session.predict(X)
+
+Importing this package does not import scikit-learn, XGBoost, LightGBM, ONNX or
+any other training framework; adapters import them on demand.
+
+Original author and maintainer: Vinay Kamble. License: MIT.
 """
-MLE Runtime - High-Performance Machine Learning Inference Engine
 
-A next-generation ML inference runtime that dramatically outperforms traditional 
-serialization tools like joblib with:
-- 10-100x faster loading via memory-mapped binary format
-- 50-90% smaller file sizes with optimized compression
-- Zero Python overhead with native C++ execution
-- Cross-platform deployment without Python dependencies
-- Model versioning & security with built-in signatures
+from ._version import __version__
+from .api import (available_providers, benchmark, check_compatibility, convert, export, get_core_info,
+                  get_system_info, inspect, load, optimize, supported_frameworks, validate)
+from .benchmark import BenchmarkResult
+from .dtypes import DType
+from .errors import (FormatError, GraphValidationError, InferenceError, IntegrityError, LegacyFormatError,
+                     MissingDependencyError, MLEError, NativeRuntimeUnavailableError, ResourceLimitError,
+                     SignatureError, UnsupportedFormatVersionError, UnsupportedModelError,
+                     UnsupportedOperatorError)
+from .exporters import (export_catboost_model, export_lightgbm_model, export_pytorch_model, export_sklearn_model,
+                        export_tensorflow_model, export_xgboost_model)
+from .exporters.base import CompatibilityReport
+from .legacy import (Device, MLERuntime, benchmark_model, get_supported_operators, get_version_info,
+                     inspect_model, load_model)
+from .session import InferenceSession, ModelMetadata, SessionOptions
 
-Version: 2.0.1
-"""
 
-__version__ = "2.0.1"
+def export_model(model, output_path, input_shape=None, **kwargs):
+    """2.x-compatible alias of :func:`export` (``input_shape[-1]`` = number of features)."""
+    n = int(input_shape[-1]) if input_shape else kwargs.pop("n_features", None)
+    return export(model, output_path, n_features=n, **kwargs)
+
+
 __author__ = "Vinay Kamble"
-__email__ = "vinaykamble289@gmail.com"
 __license__ = "MIT"
 
-# Core imports
-from .core import Engine, Device, load_model, inspect_model
-from .mle_runtime import (
-    MLERuntime, 
-    MLEFormat, 
-    CompressionUtils, 
-    SecurityUtils,
-    ModelInspector
-)
-from .exporters import (
-    export_sklearn_model,
-    export_pytorch_model, 
-    export_tensorflow_model,
-    export_xgboost_model,
-    export_lightgbm_model,
-    export_catboost_model
-)
-
-# Convenience functions
-def export_model(model, output_path, input_shape=None, **kwargs):
-    """
-    Universal model exporter - automatically detects model type and exports
-    
-    Args:
-        model: Trained model from any supported framework
-        output_path: Path to save .mle file
-        input_shape: Input shape tuple (required for some models)
-        **kwargs: Additional export options
-    
-    Returns:
-        dict: Export information and statistics
-    """
-    from .exporters.universal import UniversalExporter
-    exporter = UniversalExporter()
-    return exporter.export(model, output_path, input_shape, **kwargs)
-
-def benchmark_model(model_path, inputs, num_runs=100):
-    """
-    Benchmark model performance
-    
-    Args:
-        model_path: Path to .mle model file
-        inputs: Input data for benchmarking
-        num_runs: Number of benchmark iterations
-    
-    Returns:
-        dict: Performance statistics
-    """
-    runtime = load_model(model_path)
-    return runtime.benchmark(inputs, num_runs)
-
-# Version info
-def get_version_info():
-    """Get comprehensive version information"""
-    from .mle_runtime import get_version_info as _get_version_info
-    return _get_version_info()
-
-def get_supported_operators():
-    """Get list of supported operators"""
-    from .mle_runtime import get_supported_operators as _get_supported_operators
-    return _get_supported_operators()
-
-# Export public API
 __all__ = [
-    # Core classes
-    'Engine', 'Device', 'MLERuntime', 'MLEFormat',
-    'CompressionUtils', 'SecurityUtils', 'ModelInspector',
-    
-    # Main functions
-    'load_model', 'inspect_model', 'export_model', 'benchmark_model',
-    
-    # Exporters
-    'export_sklearn_model', 'export_pytorch_model', 'export_tensorflow_model',
-    'export_xgboost_model', 'export_lightgbm_model', 'export_catboost_model',
-    
-    # Utilities
-    'get_version_info', 'get_supported_operators'
+    "__version__", "export", "export_model", "convert", "load", "inspect", "validate", "optimize", "benchmark",
+    "check_compatibility", "supported_frameworks", "available_providers", "get_system_info", "get_core_info",
+    "InferenceSession", "SessionOptions", "ModelMetadata", "BenchmarkResult", "CompatibilityReport", "DType",
+    "MLEError", "FormatError", "IntegrityError", "LegacyFormatError", "UnsupportedFormatVersionError",
+    "SignatureError", "GraphValidationError", "UnsupportedModelError", "UnsupportedOperatorError",
+    "InferenceError", "ResourceLimitError", "MissingDependencyError", "NativeRuntimeUnavailableError",
+    "MLERuntime", "Device", "load_model", "inspect_model", "benchmark_model", "get_supported_operators",
+    "get_version_info", "export_sklearn_model", "export_pytorch_model", "export_tensorflow_model",
+    "export_xgboost_model", "export_lightgbm_model", "export_catboost_model",
 ]
