@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>User guide — MLE Runtime</title>
+<meta name="description" content="Install MLE Runtime, export models to .mle, load and predict, sign artifacts, use the CLI, and migrate from 2.x.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html"><span class="logo">mle</span> MLE Runtime</a>
+    <nav class="nav">
+      <a href="index.html">Home</a>
+      <a href="guide.html" class="active">User guide</a>
+      <a href="docs.html">Docs</a>
+      <a href="demo.html">Demo</a>
+      <a href="faq.html">FAQ</a>
+      <a href="https://github.com/vinaykamble289/mle-runtime">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap doc">
+  <nav class="toc">
+    <div class="toc-h">Getting started</div>
+    <a href="#install">Install</a>
+    <a href="#first">Your first model</a>
+    <a href="#check">Check compatibility</a>
+    <div class="toc-h">Using models</div>
+    <a href="#export">Exporting</a>
+    <a href="#predict">Loading &amp; predicting</a>
+    <a href="#pipelines">Pipelines &amp; DataFrames</a>
+    <a href="#boosting">XGBoost &amp; LightGBM</a>
+    <a href="#onnx">ONNX, PyTorch, TensorFlow</a>
+    <div class="toc-h">Production</div>
+    <a href="#signing">Signing &amp; verification</a>
+    <a href="#serving">Serving patterns</a>
+    <a href="#performance">Performance tuning</a>
+    <a href="#cli">Command line</a>
+    <a href="#errors">Errors</a>
+    <a href="#migrate">Upgrading from 2.x</a>
+  </nav>
+
+  <article class="doc-body">
+    <h1>User guide</h1>
+    <div class="note warn"><p><strong>3.0.0a1 is an alpha.</strong> It is tested on Windows x86-64 (CPython 3.11 and 3.15) and Linux x86-64 (CPython 3.14).
+      Release wheels are built and tested for Linux, macOS and Windows by CI. The <code>.mle</code> v3 format may still change before 3.0.0 final,
+      so keep your original models until then.</p></div>
+
+    <h2 id="install">Install</h2>
+<pre>pip install --pre mle-runtime                       <span class="c"># runtime only: needs just numpy</span>
+pip install --pre "mle-runtime[sklearn]"            <span class="c"># + export from scikit-learn</span>
+pip install --pre "mle-runtime[boosting]"           <span class="c"># + XGBoost and LightGBM</span>
+pip install --pre "mle-runtime[onnx]"               <span class="c"># + ONNX import</span>
+pip install --pre "mle-runtime[security]"           <span class="c"># + Ed25519 signing</span>
+pip install --pre "mle-runtime[all]"                <span class="c"># everything</span></pre>
+    <p><code>--pre</code> is needed while 3.0 is a pre-release. Python 3.10 or newer is required.
+      Binary wheels include the compiled engine. Where no wheel fits your platform, pip builds from source, which needs CMake ≥ 3.18 and a C++17 compiler.</p>
+    <p>Check the installation:</p>
+<pre>mle doctor</pre>
+    <p>This prints the version, the CPU features detected (for example AVX2/FMA), whether the native engine loaded, and the result of a built-in self-test.</p>
+    <p>A typical split: install <code>[sklearn]</code> (or <code>[all]</code>) where you train, and plain <code>mle-runtime</code> where you serve.</p>
+
+    <h2 id="first">Your first model</h2>
+<pre><span class="k">from</span> sklearn.datasets <span class="k">import</span> load_iris
+<span class="k">from</span> sklearn.ensemble <span class="k">import</span> RandomForestClassifier
+<span class="k">import</span> mle_runtime <span class="k">as</span> mle
+
+X, y = load_iris(return_X_y=<span class="k">True</span>)
+model = RandomForestClassifier(n_estimators=<span class="s">100</span>).fit(X, y)
+
+info = mle.export(model, <span class="s">"iris.mle"</span>, example_inputs=X)
+print(info[<span class="s">"file_size_bytes"</span>], info[<span class="s">"validation"</span>][<span class="s">"passed"</span>])   <span class="c"># e.g. 184000 True</span>
+
+<span class="k">with</span> mle.load(<span class="s">"iris.mle"</span>) <span class="k">as</span> session:
+    print(session.predict(X[:3]))          <span class="c"># [0 0 0]</span>
+    print(session.predict_proba(X[:3]))</pre>
+    <p><code>example_inputs</code> is optional but strongly recommended. MLE reloads the new file, runs every method on these rows, and compares
+      the results with your original model. If they disagree, <code>export</code> raises instead of returning.</p>
+
+    <h2 id="check">Check compatibility first</h2>
+<pre>report = mle.check_compatibility(model)
+<span class="k">if not</span> report:
+    print(report.reasons)    <span class="c"># e.g. ["OneHotEncoder(handle_unknown='error') raises at predict time ...; use handle_unknown='ignore'"]</span></pre>
+    <p>This is a dry run: it converts in memory and writes nothing. Supported types and options are listed in the
+      <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/COMPATIBILITY_MATRIX.md">compatibility matrix</a>.</p>
+
+    <h2 id="export">Exporting</h2>
+<pre>mle.export(
+    model, <span class="s">"model.mle"</span>,
+    example_inputs=X_val[:<span class="s">256</span>],   <span class="c"># parity check (recommended)</span>
+    n_features=<span class="k">None</span>,                <span class="c"># inferred from example_inputs or the model</span>
+    optimization_level=<span class="s">1</span>,          <span class="c"># 0 none, 1 safe cleanups (default), 2 + constant folding / CSE</span>
+    compress=<span class="k">False</span>,                <span class="c"># zlib sections: smaller file, but no memory mapping</span>
+    signing_key=<span class="k">None</span>,              <span class="c"># Ed25519 private key bytes, see Signing</span>
+    metadata={<span class="s">"owner"</span>: <span class="s">"risk-team"</span>},  <span class="c"># your own JSON metadata, stored in the file</span>
+)</pre>
+    <p>The return value is a dict with the file size, section sizes, conversion time and, when <code>example_inputs</code> was given,
+      the per-method validation report: max absolute and relative error and the tolerances used.</p>
+    <p>Which methods are exported depends on the model: <code>predict</code>, <code>predict_proba</code>, <code>predict_log_proba</code>,
+      <code>decision_function</code> and <code>transform</code>, wherever the original model has them.</p>
+
+    <h2 id="predict">Loading &amp; predicting</h2>
+<pre>session = mle.load(<span class="s">"model.mle"</span>)
+session.predict(X)                   <span class="c"># labels / values</span>
+session.predict_proba(X)
+session.decision_function(X)
+session.transform(X)                 <span class="c"># for transformers / pipelines ending in one</span>
+
+session.metadata.framework           <span class="c"># 'sklearn'</span>
+session.metadata.model_type          <span class="c"># 'RandomForestClassifier'</span>
+session.metadata.classes             <span class="c"># array([0, 1, 2])</span>
+session.inputs, session.outputs      <span class="c"># names, dtypes, shapes</span>
+session.close()                      <span class="c"># or use `with mle.load(...) as session:`</span></pre>
+    <p>Options are passed as keyword arguments to <code>mle.load</code>:</p>
+    <table>
+      <thead><tr><th>option</th><th>default</th><th>meaning</th></tr></thead>
+      <tbody>
+        <tr><td><code>provider</code></td><td><code>"auto"</code></td><td><code>"cpu"</code> = native C++ engine; <code>"reference"</code> = slow NumPy interpreter for debugging</td></tr>
+        <tr><td><code>num_threads</code></td><td>0 (auto)</td><td>worker threads for the native engine</td></tr>
+        <tr><td><code>public_key</code></td><td>none</td><td>trusted Ed25519 key. If set, a valid signature from that key is required</td></tr>
+        <tr><td><code>verify_integrity</code></td><td><code>False</code></td><td>also verify the SHA-256 manifest at load. CRC-32s are always checked</td></tr>
+        <tr><td><code>verify_checksums</code></td><td><code>True</code></td><td>native CRC-32 check of every section. Turn it off for lazy page-in of very large models</td></tr>
+        <tr><td><code>memory_limit_bytes</code></td><td>0 (none)</td><td>cap on live intermediate memory per call</td></tr>
+        <tr><td><code>allow_input_cast</code></td><td><code>False</code></td><td>allow unsafe input casts, e.g. float64 → int</td></tr>
+        <tr><td><code>allow_fallback</code></td><td><code>False</code></td><td>use the reference provider, with a warning, if the native engine is unavailable</td></tr>
+      </tbody>
+    </table>
+    <p>Inputs are validated: a wrong number of features raises <code>InferenceError</code>. A plain Python list, a NumPy array or a pandas DataFrame all work.</p>
+
+    <h2 id="pipelines">Pipelines &amp; DataFrames</h2>
+    <p>Whole pipelines convert, including <code>ColumnTransformer</code> with column names. If you trained on a DataFrame, the feature names are
+      stored in the file, and at prediction time a DataFrame's columns are matched by name, so their order doesn't matter:</p>
+<pre>pipe = make_pipeline(
+    ColumnTransformer([(<span class="s">"num"</span>, StandardScaler(), [<span class="s">"age"</span>, <span class="s">"income"</span>]),
+                       (<span class="s">"cat"</span>, OneHotEncoder(handle_unknown=<span class="s">"ignore"</span>), [<span class="s">"region_code"</span>])]),
+    LogisticRegression())
+pipe.fit(df, y)
+mle.export(pipe, <span class="s">"pipe.mle"</span>, example_inputs=df.head(<span class="s">200</span>))
+mle.load(<span class="s">"pipe.mle"</span>).predict(df_new)</pre>
+    <p>Limitations: <code>OneHotEncoder</code> supports numeric categories only, and missing values must be NaN.
+      Python callables such as <code>FunctionTransformer(func=...)</code> cannot be converted.</p>
+
+    <h2 id="boosting">XGBoost &amp; LightGBM</h2>
+<pre>clf = xgboost.XGBClassifier(n_estimators=<span class="s">200</span>).fit(X, y)
+mle.export(clf, <span class="s">"xgb.mle"</span>, example_inputs=X[:<span class="s">500</span>])
+
+booster = lightgbm.train(params, lightgbm.Dataset(X, y))
+mle.export(booster, <span class="s">"lgb.mle"</span>, example_inputs=X[:<span class="s">500</span>])</pre>
+    <p>Both the scikit-learn wrappers and native Booster objects work. Missing values follow each library's rules, and
+      early-stopped models use the best iteration. XGBoost computes in float32, so parity is checked at float32 tolerance
+      (a relative error of about 1e-6). Categorical splits and linear trees are not supported yet.</p>
+
+    <h2 id="onnx">ONNX, PyTorch, TensorFlow</h2>
+<pre>torch.onnx.export(net, sample, <span class="s">"net.onnx"</span>)          <span class="c"># or tf2onnx for Keras</span>
+mle.convert(<span class="s">"net.onnx"</span>, <span class="s">"net.mle"</span>)
+mle.load(<span class="s">"net.mle"</span>).run(<span class="k">None</span>, {<span class="s">"input"</span>: x})</pre>
+    <p>About 50 default-domain ONNX operators are supported. That covers MLPs, normalisation, activations and reshaping.
+      Convolutions, recurrent layers, control flow and the <code>ai.onnx.ml</code> domain are not supported yet. The error names the unsupported node.</p>
+
+    <h2 id="signing">Signing &amp; verification</h2>
+<pre><span class="k">from</span> mle_runtime.security <span class="k">import</span> generate_keypair
+private_key, public_key = generate_keypair()           <span class="c"># 32 bytes each</span>
+
+mle.export(model, <span class="s">"model.mle"</span>, signing_key=private_key)
+session = mle.load(<span class="s">"model.mle"</span>, public_key=public_key)  <span class="c"># SignatureError if not signed by that key or modified</span></pre>
+    <p>From the shell: <code>mle keygen --private model.key --public model.pub</code>, then <code>mle validate model.mle --public-key model.pub</code>.</p>
+    <p>Keep the private key in your CI or secret manager, and ship only the public key with your service.
+      Verification always uses the key you pass. The key stored inside the file is informational only.</p>
+
+    <h2 id="serving">Serving patterns</h2>
+    <p>Load once at startup, and reuse the session for every request. Sessions are safe to call from multiple threads.</p>
+<pre><span class="c"># FastAPI example</span>
+session = mle.load(<span class="s">"model.mle"</span>, public_key=PUBLIC_KEY)
+
+<span class="k">@app.post</span>(<span class="s">"/score"</span>)
+<span class="k">def</span> score(req: Features):
+    <span class="k">return</span> {<span class="s">"p"</span>: session.predict_proba([req.values])[<span class="s">0</span>].tolist()}</pre>
+    <p>Containers: your serving image needs only <code>pip install --pre mle-runtime</code>, with no scikit-learn, XGBoost or LightGBM.
+      An uncompressed <code>.mle</code> is memory-mapped, so several worker processes loading the same file share the physical pages.</p>
+
+    <h2 id="performance">Performance tuning</h2>
+    <ul>
+      <li><strong>Batch when you can.</strong> The per-call overhead is small, but a batch of 1,000 rows costs far less than 1,000 single calls.</li>
+      <li><strong>Threads:</strong> <code>num_threads=1</code> is often best for single-row latency inside a multi-process server. Use more threads for big batches.</li>
+      <li><strong>Don't compress</strong> files you load often. Compressed files cannot be memory-mapped.</li>
+      <li><strong>Measure:</strong> <code>session.benchmark(X, runs=200)</code> or <code>mle benchmark model.mle --input X.npy</code> report p50/p95/p99 latency and throughput.</li>
+      <li><strong>Known gap:</strong> very large batches through big XGBoost models are currently faster in XGBoost itself.</li>
+    </ul>
+
+    <h2 id="cli">Command line</h2>
+<pre>mle doctor                                     <span class="c"># environment check + self-test</span>
+mle info                                       <span class="c"># versions, CPU features, providers</span>
+mle inspect model.mle                          <span class="c"># header, sections, graph, metadata (nothing executed)</span>
+mle validate model.mle --public-key model.pub  <span class="c"># full validation incl. signature</span>
+mle run model.mle --input X.npy --method predict_proba --output p.npy
+mle benchmark model.mle --input X.npy --runs 200
+mle compare model.mle                          <span class="c"># native engine vs reference interpreter</span>
+mle graph model.mle --format dot               <span class="c"># Graphviz</span>
+mle optimize model.mle -o model.o2.mle --level 2
+mle convert net.onnx -o net.mle
+mle keygen --private k.key --public k.pub
+mle migrate old.mle                            <span class="c"># describe a 2.x file without unpickling it</span></pre>
+    <p>Every command accepts <code>--json</code>. Exit codes: 0 success, 1 failure, 2 usage error, 3 unsupported, 4 integrity/signature failure, 5 missing dependency.</p>
+
+    <h2 id="errors">Errors</h2>
+    <p>Every error derives from <code>mle_runtime.errors.MLEError</code>:</p>
+    <table>
+      <thead><tr><th>exception</th><th>when</th></tr></thead>
+      <tbody>
+        <tr><td><code>UnsupportedModelError</code></td><td>the model, or one of its options, cannot be converted. The message says which</td></tr>
+        <tr><td><code>FormatError</code> / <code>IntegrityError</code></td><td>the file is malformed, truncated or corrupted</td></tr>
+        <tr><td><code>SignatureError</code></td><td>signature missing, invalid, or made with another key</td></tr>
+        <tr><td><code>LegacyFormatError</code></td><td>a 2.x file. See <a href="#migrate">upgrading</a></td></tr>
+        <tr><td><code>InferenceError</code></td><td>bad input: shape, dtype, feature count</td></tr>
+        <tr><td><code>ResourceLimitError</code></td><td>a configured limit was exceeded</td></tr>
+        <tr><td><code>MissingDependencyError</code></td><td>an optional package is needed, e.g. <code>cryptography</code> for signing</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="migrate">Upgrading from 2.x</h2>
+    <p>2.x model files contain pickled Python objects, and 3.0 will not load them implicitly. Either re-export from the original model (recommended):</p>
+<pre>mle.export(model, <span class="s">"model.mle"</span>, example_inputs=X_val)</pre>
+    <p>or, for a 2.x file you created yourself and fully trust:</p>
+<pre>mle migrate old.mle -o new.mle --trust-pickle --example-input X.npy</pre>
+    <p>Most 2.x function names (<code>export_model</code>, <code>load_model</code>, <code>MLERuntime</code>) still work.
+      See the <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/docs/migration-2.x-to-3.0.md">migration guide</a> for the full table.</p>
+  </article>
+</div>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div>MLE Runtime · MIT License · © Vinay Kamble</div>
+    <div><a href="https://pypi.org/project/mle-runtime/">PyPI</a> · <a href="https://github.com/vinaykamble289/mle-runtime">GitHub</a> ·
+      <a href="https://github.com/vinaykamble289/mle-runtime/issues">Report an issue</a></div>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MLE Runtime — pickle-free, native inference for classical ML</title>
+<meta name="description" content="Convert scikit-learn, XGBoost, LightGBM and ONNX models into signed, memory-mapped .mle files and run them with a C++ engine, without the training framework and without pickle.">
+<meta property="og:title" content="MLE Runtime — pickle-free, native inference for classical ML">
+<meta property="og:description" content="Export once, verify parity, serve without pickle or the training framework. Open source, MIT.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html"><span class="logo">mle</span> MLE Runtime</a>
+    <nav class="nav">
+      <a href="index.html" class="active">Home</a>
+      <a href="guide.html">User guide</a>
+      <a href="docs.html">Docs</a>
+      <a href="demo.html">Demo</a>
+      <a href="faq.html">FAQ</a>
+      <a href="https://github.com/vinaykamble289/mle-runtime">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="wrap">
+    <span class="badge">3.0.0a1 · alpha</span>
+    <h1>Ship the model, not the training stack.</h1>
+    <p class="lead">MLE Runtime turns trained scikit-learn, XGBoost and LightGBM models into a compact
+      <code style="background:#13263b;border-color:#1e3550;color:#e8eef6">.mle</code> file and runs it with a native C++ engine.
+      There is no pickle and no framework at inference time, and every export is parity-checked against the original model.</p>
+    <div class="cta">
+      <a class="btn btn-primary" href="guide.html#install">Get started</a>
+      <a class="btn btn-ghost" href="demo.html">Try the demo</a>
+      <a class="btn btn-ghost" href="https://github.com/vinaykamble289/mle-runtime">View on GitHub</a>
+    </div>
+<pre><span class="c"># pip install --pre "mle-runtime[sklearn]"</span>
+<span class="k">import</span> mle_runtime <span class="k">as</span> mle
+
+mle.export(model, <span class="s">"model.mle"</span>, example_inputs=X_val)  <span class="c"># converts + verifies parity</span>
+
+session = mle.load(<span class="s">"model.mle"</span>)   <span class="c"># memory-mapped, integrity-checked, no pickle</span>
+session.predict_proba(X)            <span class="c"># same numbers as model.predict_proba(X)</span></pre>
+  </div>
+</div>
+
+<section>
+  <div class="wrap">
+    <div class="grid grid-3">
+      <div class="card"><div class="stat">5–98×</div><div class="stat-label">lower single-row latency than each framework's own <code>predict_proba</code>, across six benchmark models</div></div>
+      <div class="card"><div class="stat">~0.25 s</div><div class="stat-label">cold start in a fresh process, vs ~2.8–3.8 s to unpickle with joblib. scikit-learn and XGBoost are never imported</div></div>
+      <div class="card"><div class="stat">0 pickles</div><div class="stat-label">a <code>.mle</code> file is graph + tensors + JSON. Loading it cannot execute code</div></div>
+    </div>
+    <p class="small muted" style="margin-top:.8rem">Measured on one Windows 11 machine (Intel x86-64, AVX2, Python 3.15). Full table, including where MLE is slower,
+      <a href="#benchmarks">below</a>.</p>
+  </div>
+</section>
+
+<section class="alt">
+  <div class="wrap">
+    <div class="kicker">Why MLE Runtime</div>
+    <h2 class="section-title">Production inference shouldn't depend on unpickling a training environment</h2>
+    <div class="grid grid-3">
+      <div class="card">
+        <h3>Safe to load</h3>
+        <p>Pickle and joblib files can run arbitrary code when they load. A <code>.mle</code> file has no code-bearing construct.
+          The loader bounds-checks every offset, checks a CRC-32 on every section (plus a SHA-256 manifest when you ask), and is fuzz-tested.</p>
+      </div>
+      <div class="card">
+        <h3>Signed artifacts</h3>
+        <p>Optional Ed25519 signatures, via the audited <code>cryptography</code> package. Pass the public key you trust to
+          <code>mle.load</code>, and any change to the file is refused.</p>
+      </div>
+      <div class="card">
+        <h3>Parity you can see</h3>
+        <p><code>export(..., example_inputs=X)</code> reloads the artifact and compares every method with the original model.
+          It refuses to write a file that disagrees. In the parity tests, float64 models match to within 1e-9.</p>
+      </div>
+      <div class="card">
+        <h3>Tiny runtime footprint</h3>
+        <p>At inference you need NumPy and the compiled engine, nothing more. Importing <code>mle_runtime</code>
+          imports no ML framework, so containers and serverless functions start fast.</p>
+      </div>
+      <div class="card">
+        <h3>Native C++ engine</h3>
+        <p>Memory-mapped weights, a deterministic thread pool, and AVX2/FMA kernels chosen at runtime with a portable scalar fallback.
+          A stable C ABI lets you call it from C/C++ too.</p>
+      </div>
+      <div class="card">
+        <h3>Honest about limits</h3>
+        <p>Unsupported models fail at export with the exact reason. Nothing is approximated silently.
+          <code>mle.check_compatibility(model)</code> tells you before you try.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="kicker">How it works</div>
+    <h2 class="section-title">Three steps from notebook to production</h2>
+    <div class="grid grid-3">
+      <div class="card"><h3>1 · Export</h3><p>Where you trained the model: <code>mle.export(model, "model.mle", example_inputs=X_val, signing_key=key)</code>.
+        The model becomes a graph of 62 well-defined operators. Pipelines, ColumnTransformers and tree ensembles included.</p></div>
+      <div class="card"><h3>2 · Ship</h3><p>Copy one file. Inspect it anywhere with <code>mle inspect model.mle</code>, which reads the header, sections, graph and metadata
+        without executing anything.</p></div>
+      <div class="card"><h3>3 · Serve</h3><p>In production, with only <code>numpy</code> and <code>mle-runtime</code> installed: <code>mle.load(path, public_key=pub).predict(X)</code>.
+        Sessions are thread-safe and reusable.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="supported">
+  <div class="wrap">
+    <div class="kicker">Supported models</div>
+    <h2 class="section-title">What converts today</h2>
+    <table>
+      <thead><tr><th>Framework</th><th>Status</th><th>Coverage</th></tr></thead>
+      <tbody>
+        <tr><td>scikit-learn</td><td><span class="pill good">parity-tested</span></td><td>76 types: linear models, trees, random forests, extra-trees, (Hist)GradientBoosting, GaussianNB, KMeans, PCA/SVD, scalers, imputers, one-hot encoding, feature selection, Pipeline, ColumnTransformer, FeatureUnion, VotingRegressor</td></tr>
+        <tr><td>XGBoost</td><td><span class="pill good">parity-tested</span></td><td><code>gbtree</code> classification and regression, missing values, early stopping</td></tr>
+        <tr><td>LightGBM</td><td><span class="pill good">parity-tested</span></td><td>binary, multiclass, regression, Poisson, Huber; missing values</td></tr>
+        <tr><td>ONNX</td><td><span class="pill partial">partial</span></td><td>about 50 default-domain operators: MLPs, normalisation, reshaping. No Conv/RNN/control flow yet</td></tr>
+        <tr><td>PyTorch, TensorFlow</td><td><span class="pill partial">via ONNX</span></td><td>export to ONNX first, then <code>mle.convert("model.onnx", "model.mle")</code></td></tr>
+        <tr><td>CatBoost, SVMs, KNN, GPUs</td><td><span class="pill no">planned</span></td><td>see the <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/IMPLEMENTATION_PLAN.md">roadmap</a></td></tr>
+      </tbody>
+    </table>
+    <p class="small">The complete list, including unsupported options, is in the <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/COMPATIBILITY_MATRIX.md">compatibility matrix</a>.</p>
+  </div>
+</section>
+
+<section id="benchmarks">
+  <div class="wrap">
+    <div class="kicker">Benchmarks</div>
+    <h2 class="section-title">Measured, not promised</h2>
+    <p>Median (p50) <code>predict_proba</code> latency for one row, in milliseconds. Each model was exported with a parity check,
+      labels agreed 100%, and the maximum probability difference was ≤ 3.3e-16 (1.1e-7 for XGBoost, which computes in float32).</p>
+    <div class="legend"><span class="l-fw">framework (scikit-learn / XGBoost / LightGBM)</span><span class="l-mle">MLE Runtime</span></div>
+    <div class="bars" id="bars"></div>
+
+    <h3>Full results</h3>
+    <table>
+      <thead><tr><th>model</th><th class="num">file: pickle → .mle</th><th class="num">cold load: joblib → mle</th><th class="num">batch 1: framework → mle</th><th class="num">batch 1000: framework → mle</th></tr></thead>
+      <tbody>
+        <tr><td>LogisticRegression pipeline</td><td class="num">2.6 KB → 3.2 KB</td><td class="num">2925 → 248 ms</td><td class="num">0.63 → 0.04 ms</td><td class="num">1.04 → 0.80 ms</td></tr>
+        <tr><td>RandomForest (100 trees)</td><td class="num">20.3 MB → 9.2 MB</td><td class="num">2840 → 247 ms</td><td class="num">39.9 → 1.03 ms</td><td class="num">65.7 → 12.6 ms</td></tr>
+        <tr><td>GradientBoosting (100)</td><td class="num">395 KB → 153 KB</td><td class="num">3600 → 219 ms</td><td class="num">1.21 → 0.06 ms</td><td class="num">7.5 → 4.5 ms</td></tr>
+        <tr><td>HistGradientBoosting (100)</td><td class="num">1.13 MB → 0.60 MB</td><td class="num">2918 → 253 ms</td><td class="num">15.4 → 0.16 ms</td><td class="num">23.1 → 8.7 ms</td></tr>
+        <tr><td>XGBoost (200)</td><td class="num">2.1 MB → 1.6 MB</td><td class="num">2887 → 325 ms</td><td class="num">2.5 → 0.35 ms</td><td class="num slower">14.9 → 34.4 ms</td></tr>
+        <tr><td>LightGBM (200)</td><td class="num">2.1 MB → 1.2 MB</td><td class="num">3751 → 287 ms</td><td class="num">1.7 → 0.33 ms</td><td class="num">23.1 → 16.2 ms</td></tr>
+      </tbody>
+    </table>
+    <div class="note warn"><p><strong>Where MLE is slower:</strong> XGBoost at batch 1,000 takes 34.4 ms vs XGBoost's own 14.9 ms.
+      Its predictor is better optimised for large batches than MLE's current tree-traversal kernel, and that kernel is the next item on the roadmap.
+      All numbers come from one machine (Windows 11, Intel x86-64 with AVX2, 12 threads, Python 3.15, scikit-learn 1.9.1, XGBoost 3.4.1, LightGBM 4.7.0).
+      They are indicative only. <a href="https://github.com/vinaykamble289/mle-runtime/tree/main/benchmarks">Run the benchmark</a> on your hardware.</p></div>
+  </div>
+</section>
+
+<section class="alt">
+  <div class="wrap">
+    <div class="kicker">Use cases</div>
+    <h2 class="section-title">Where it fits</h2>
+    <div class="grid grid-2">
+      <div class="card"><h3>Low-latency scoring APIs</h3><p>Fraud, risk, ranking and recommendation features scored one request at a time, where per-call
+        framework overhead dominates. Batch-1 calls are where MLE gains the most.</p></div>
+      <div class="card"><h3>Serverless and containers</h3><p>Smaller images and much faster cold starts, because the runtime needs neither scikit-learn nor XGBoost.</p></div>
+      <div class="card"><h3>Model registries and supply chains</h3><p>Accept models from other teams without trusting pickle. Signatures tie each artifact to a key, and
+        <code>mle inspect</code> audits a file without running it.</p></div>
+      <div class="card"><h3>Non-Python services</h3><p>Embed the engine through its C ABI. Bindings for other languages are on the roadmap.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap narrow" style="text-align:center">
+    <h2 class="section-title">Try it in two minutes</h2>
+<pre style="text-align:left">pip install --pre "mle-runtime[sklearn,security]"
+git clone https://github.com/vinaykamble289/mle-runtime && cd mle-runtime
+python web/demo/app.py        <span class="c"># opens the interactive demo in your browser</span></pre>
+    <p class="muted">3.0.0a1 is an alpha. The format may still change before 3.0.0 final. Pin your version, and keep the original model until you have validated the <code>.mle</code> file.</p>
+    <p><a class="btn btn-primary" href="guide.html">Read the user guide</a> <a class="btn btn-light" href="faq.html">FAQ</a></p>
+  </div>
+</section>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div>MLE Runtime · MIT License · © Vinay Kamble</div>
+    <div><a href="https://pypi.org/project/mle-runtime/">PyPI</a> · <a href="https://github.com/vinaykamble289/mle-runtime">GitHub</a> ·
+      <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/SECURITY.md">Security</a> ·
+      <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/CHANGELOG.md">Changelog</a></div>
+  </div>
+</footer>
+
+<script>
+// Batch-1 p50 latency (ms), benchmarks/results/benchmark-20261211-002428.json
+const data = [
+  ["LogisticRegression pipeline", 0.632, 0.037], ["RandomForest (100)", 39.922, 1.034],
+  ["GradientBoosting (100)", 1.206, 0.057], ["HistGradientBoosting (100)", 15.427, 0.158],
+  ["XGBoost (200)", 2.512, 0.346], ["LightGBM (200)", 1.708, 0.325]];
+document.getElementById("bars").innerHTML = data.map(([name, fw, m]) => `
+  <div class="bar-row"><div>${name}<br><span class="small muted">${(fw / m).toFixed(1)}× lower latency</span></div>
+    <div class="bar-track">
+      <div class="bar-line"><div class="bar fw" style="width:${Math.min(85, 85 * fw / fw)}%"></div><span class="bar-val">${fw} ms</span></div>
+      <div class="bar-line"><div class="bar mle" style="width:${Math.max(.6, 85 * m / fw)}%"></div><span class="bar-val">${m} ms</span></div>
+    </div></div>`).join("");
+</script>
+</body>
+</html>

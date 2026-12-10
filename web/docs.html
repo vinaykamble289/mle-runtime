@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Documentation — MLE Runtime</title>
+<meta name="description" content="MLE Runtime reference: Python API, file format, operator set, security model, C ABI, architecture.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html"><span class="logo">mle</span> MLE Runtime</a>
+    <nav class="nav">
+      <a href="index.html">Home</a>
+      <a href="guide.html">User guide</a>
+      <a href="docs.html" class="active">Docs</a>
+      <a href="demo.html">Demo</a>
+      <a href="faq.html">FAQ</a>
+      <a href="https://github.com/vinaykamble289/mle-runtime">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap doc">
+  <nav class="toc">
+    <div class="toc-h">Reference</div>
+    <a href="#api">Python API</a>
+    <a href="#session">InferenceSession</a>
+    <a href="#architecture">Architecture</a>
+    <a href="#format">The .mle format</a>
+    <a href="#operators">Operator set</a>
+    <a href="#security">Security model</a>
+    <a href="#capi">C ABI</a>
+    <a href="#status">Feature status</a>
+    <a href="#more">Full documents</a>
+  </nav>
+
+  <article class="doc-body">
+    <h1>Documentation</h1>
+    <p>Technical reference for MLE Runtime 3.0. For a task-oriented introduction, start with the <a href="guide.html">user guide</a>.
+      The authoritative specifications live in the repository and are linked <a href="#more">at the end</a>.</p>
+
+    <h2 id="api">Python API</h2>
+    <table>
+      <thead><tr><th>function</th><th>purpose</th></tr></thead>
+      <tbody>
+        <tr><td><code>export(model, path, *, example_inputs=None, n_features=None, optimization_level=1, compress=False, signing_key=None, metadata=None, validate=True)</code></td><td>Convert an in-memory model to <code>.mle</code>. With <code>example_inputs</code>, verifies parity and raises if outputs differ. Returns a dict with sizes, timings and the validation report.</td></tr>
+        <tr><td><code>convert(source, destination, *, optimization_level=1, compress=False, signing_key=None, metadata=None)</code></td><td>Convert an interchange file (currently <code>.onnx</code>) to <code>.mle</code>.</td></tr>
+        <tr><td><code>load(path, provider="auto", allow_fallback=False, **options)</code></td><td>Open an artifact and return an <a href="#session"><code>InferenceSession</code></a>.</td></tr>
+        <tr><td><code>inspect(path, verify_integrity=True)</code></td><td>Header, sections, graph summary and metadata, without executing anything.</td></tr>
+        <tr><td><code>validate(path, public_key=None)</code></td><td>Structure, SHA-256, signature, graph, types and native plan. Returns the list of checks passed.</td></tr>
+        <tr><td><code>check_compatibility(model)</code></td><td>Dry-run conversion. Returns <code>CompatibilityReport(supported, framework, model_type, reasons)</code>, truthy if supported.</td></tr>
+        <tr><td><code>benchmark(path_or_session, X, runs=100, warmup=10, method=None)</code></td><td>Latency statistics (<code>BenchmarkResult</code>: mean/p50/p95/p99, throughput, provider, ISA, threads).</td></tr>
+        <tr><td><code>optimize(path, destination, level=2)</code></td><td>Rewrite the graph: dead-node and identity elimination, cast cleanup, CSE, constant folding.</td></tr>
+        <tr><td><code>supported_frameworks()</code>, <code>available_providers()</code>, <code>get_system_info()</code></td><td>Introspection.</td></tr>
+        <tr><td><code>security.generate_keypair()</code></td><td>Ed25519 key pair as raw 32-byte <code>(private, public)</code>. Requires <code>cryptography</code>.</td></tr>
+        <tr><td><code>migrate.migrate(src, dst, trust_pickle=False, example_inputs=None)</code></td><td>Convert a trusted 2.x pickle-based file. Refuses unless <code>trust_pickle=True</code>.</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="session">InferenceSession</h2>
+<pre>session = mle.load(path, provider=<span class="s">"auto"</span>, num_threads=<span class="s">0</span>, public_key=<span class="k">None</span>,
+                   verify_integrity=<span class="k">False</span>, verify_checksums=<span class="k">True</span>,
+                   memory_limit_bytes=<span class="s">0</span>, allow_input_cast=<span class="k">False</span>, allow_fallback=<span class="k">False</span>)
+
+session.predict(X) / predict_proba(X) / predict_log_proba(X) / decision_function(X) / transform(X)
+session.run(output_names_or_None, {input_name: array})   <span class="c"># graph-level call, ONNX Runtime style</span>
+session.benchmark(X, runs=<span class="s">100</span>)
+session.inputs, session.outputs, session.metadata, session.provider, session.kernel_isa
+session.close()                                           <span class="c"># also a context manager</span></pre>
+    <p>Methods exist only where the original model had them. They are listed in <code>session.metadata.methods</code>.
+      A session is safe to call from several threads at once.</p>
+
+    <h2 id="architecture">Architecture</h2>
+<pre>  training environment                         serving environment
+  ────────────────────                         ───────────────────
+  sklearn / XGBoost / LightGBM model           numpy + mle-runtime only
+        │  adapter (pure Python)                      │
+        ▼                                             ▼
+  MLE-IR graph (opset mle:1, 62 ops)          reader: bounds checks, CRCs,
+        │  optimizer (O0–O2)                   SHA-256, Ed25519 (optional)
+        ▼                                             │
+  writer ──► model.mle ─────── copy ─────────►  C++ engine: validate graph,
+             (header, METADATA, GRAPH,          plan memory, run kernels
+              TENSOR_INDEX, TENSOR_DATA,        (AVX2/FMA or scalar),
+              INTEGRITY, SIGNATURE)             thread pool</pre>
+    <ul>
+      <li><strong>Adapters</strong> translate each estimator into operators such as <code>Gemm</code>, <code>Softmax</code> and <code>TreeEnsemble</code>. Unsupported options raise errors and are never approximated.</li>
+      <li><strong>Two execution providers:</strong> <code>cpu</code>, the native C++ engine, and <code>reference</code>, a NumPy interpreter of the same operator specification. The test suite runs both and compares them, so the specification, the native kernels and the framework are checked against each other.</li>
+      <li><strong>Memory:</strong> uncompressed tensors are memory-mapped and used without copying. Intermediates are freed after their last use, and an optional per-run memory limit applies.</li>
+    </ul>
+
+    <h2 id="format">The .mle format (v3)</h2>
+    <p>A little-endian binary container. Its 64-byte header holds a magic number, version, feature flags, file size, a section-table CRC and a header CRC.
+      A table of 48-byte section entries follows, then the sections themselves, each 64-byte aligned:</p>
+    <table>
+      <thead><tr><th>section</th><th>content</th></tr></thead>
+      <tbody>
+        <tr><td><code>METADATA</code></td><td>UTF-8 JSON: framework, model type, task, classes, feature names, methods, producer, your own metadata</td></tr>
+        <tr><td><code>GRAPH</code></td><td>Typed nodes, inputs and outputs, and attributes, in a compact binary encoding</td></tr>
+        <tr><td><code>TENSOR_INDEX</code> / <code>TENSOR_DATA</code></td><td>Tensor descriptors and aligned raw data (memory-mappable)</td></tr>
+        <tr><td><code>INTEGRITY</code></td><td>SHA-256 digest of every other section</td></tr>
+        <tr><td><code>SIGNATURE</code></td><td>Ed25519 signature over a domain-separated hash of the integrity manifest</td></tr>
+      </tbody>
+    </table>
+    <p>Readers must reject unknown required features, non-zero padding or reserved fields, and trailing bytes.
+      Full specification: <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/docs/specifications/mle-format-v3.md">mle-format-v3.md</a>.</p>
+
+    <h2 id="operators">Operator set (mle:1)</h2>
+    <p>62 operators, each with a NumPy reference kernel and a native C++ kernel. The groups are:</p>
+    <ul>
+      <li><strong>Elementwise math:</strong> Add, Sub, Mul, Div, Pow, Exp, Log, Sqrt, Abs, Neg, Reciprocal, Floor, Ceil, Erf, comparisons, logical operators, Where, IsNaN, IsInf, Clip</li>
+      <li><strong>Activations:</strong> Sigmoid, Tanh, Relu, LeakyRelu, Elu, Selu, Gelu, Softplus, Mish, Softmax, LogSoftmax</li>
+      <li><strong>Linear algebra:</strong> MatMul, Gemm</li>
+      <li><strong>Shape:</strong> Reshape, Flatten, Transpose, Concat, Squeeze, Unsqueeze, Gather, Slice, Shape, Cast</li>
+      <li><strong>Reductions:</strong> ReduceSum/Mean/Max/Min/Prod, ArgMax, ArgMin</li>
+      <li><strong>Classical ML:</strong> TreeEnsemble, which covers decision trees, forests and boosting with missing-value routing</li>
+    </ul>
+    <p>The generated table, with types and attributes, is in <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/docs/specifications/operators.md">operators.md</a>.</p>
+
+    <h2 id="security">Security model</h2>
+    <ul>
+      <li><strong>Threat:</strong> an attacker controls every byte of a <code>.mle</code> file.</li>
+      <li><strong>Guarantees aimed for:</strong> no code execution; no out-of-bounds access, crash or unbounded loop; bounded resources; corruption detected;
+        and, when you supply a key, tampering detected.</li>
+      <li><strong>Mechanisms:</strong> no code-bearing constructs; overflow-checked bounds on every offset and length; a validated graph (acyclic, typed, arity-checked);
+        a chain of header CRC, table CRC, section CRCs and optional SHA-256; Ed25519 through <code>cryptography</code>; and limits on decompression and memory.</li>
+      <li><strong>Testing:</strong> every single-byte corruption of a reference file is detected; Hypothesis-generated hostile files; a libFuzzer target,
+        with ASan/UBSan in CI.</li>
+      <li><strong>Not yet:</strong> an external security review, and a long-running fuzzing campaign.</li>
+    </ul>
+    <p>Details: <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/docs/security-model.md">security-model.md</a>.
+      To report a vulnerability, follow <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+
+    <h2 id="capi">C ABI</h2>
+<pre><span class="k">#include</span> <span class="s">"mle/c_api.h"</span>
+mle_model* model; mle_session* session; <span class="k">char</span>* err = NULL;
+mle_model_load(<span class="s">"model.mle"</span>, <span class="s">1</span>, &amp;model, &amp;err);
+mle_session_create(model, <span class="s">0</span>, &amp;session, &amp;err);
+<span class="c">/* mle_tensor_create(...) → mle_session_run(...) → mle_tensor_data(out) */</span>
+mle_session_release(session); mle_model_release(model);</pre>
+    <p>Opaque handles, status codes and error strings that the caller frees. No C++ exception crosses the boundary. ABI version 1.
+      Guide: <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/docs/c-api.md">c-api.md</a>.</p>
+
+    <h2 id="status">Feature status</h2>
+    <table>
+      <thead><tr><th>area</th><th>status</th></tr></thead>
+      <tbody>
+        <tr><td>Native CPU engine, format v3, signing, CLI, C ABI</td><td><span class="pill good">verified</span></td></tr>
+        <tr><td>scikit-learn (76 types), XGBoost, LightGBM</td><td><span class="pill good">parity-tested</span></td></tr>
+        <tr><td>ONNX import</td><td><span class="pill partial">partial</span></td></tr>
+        <tr><td>Windows x86-64, Linux x86-64</td><td><span class="pill good">tested</span></td></tr>
+        <tr><td>Linux aarch64, macOS</td><td><span class="pill partial">CI-built wheels</span></td></tr>
+        <tr><td>GPU, quantization, LLMs, other language bindings, CatBoost</td><td><span class="pill no">planned</span></td></tr>
+      </tbody>
+    </table>
+    <p>Machine-readable status, with evidence for each claim: <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/features.json">features.json</a>.</p>
+
+    <h2 id="more">Full documents</h2>
+    <ul>
+      <li><a href="https://github.com/vinaykamble289/mle-runtime/blob/main/README.md">README</a> ·
+        <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/ARCHITECTURE.md">Architecture</a> ·
+        <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/COMPATIBILITY_MATRIX.md">Compatibility matrix</a></li>
+      <li><a href="https://github.com/vinaykamble289/mle-runtime/blob/main/docs/specifications/mle-format-v3.md">Format specification</a> ·
+        <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/docs/specifications/operators.md">Operator specification</a></li>
+      <li><a href="https://github.com/vinaykamble289/mle-runtime/blob/main/docs/security-model.md">Security model</a> ·
+        <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/docs/c-api.md">C ABI</a> ·
+        <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/docs/migration-2.x-to-3.0.md">Migration from 2.x</a></li>
+      <li><a href="https://github.com/vinaykamble289/mle-runtime/blob/main/IMPLEMENTATION_PLAN.md">Roadmap</a> ·
+        <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/AUDIT.md">Audit of 2.x</a> ·
+        <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/CHANGELOG.md">Changelog</a> ·
+        <a href="https://github.com/vinaykamble289/mle-runtime/blob/main/CONTRIBUTING.md">Contributing</a></li>
+    </ul>
+  </article>
+</div>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div>MLE Runtime · MIT License · © Vinay Kamble</div>
+    <div><a href="https://pypi.org/project/mle-runtime/">PyPI</a> · <a href="https://github.com/vinaykamble289/mle-runtime">GitHub</a></div>
+  </div>
+</footer>
+</body>
+</html>
